@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.models import Recipe, RecipeFavorite, RecipeIngredient, RecipePin, RecipeSuggestion, User
-from app.schemas.recipe import RecipePage, RecipeRead
+from app.schemas.recipe import MadeRequest, MadeResult, RecipePage, RecipeRead
+from app.services.cooking import cook_recipe, user_pantry
 from app.services.gemini_recipes import generate_zero_waste_recipes
 
 router = APIRouter(prefix="/recipes", tags=["recipes"])
@@ -151,3 +152,34 @@ def unpin_recipe(recipe_id: int, db: Session = Depends(get_db), user: User = Dep
     """Remove the pin. Does nothing if the recipe was not pinned."""
     db.execute(delete(RecipePin).where(RecipePin.user_id == user.id, RecipePin.recipe_id == recipe_id))
     db.commit()
+
+
+@router.post("/{recipe_id}/made", response_model=MadeResult)
+def mark_recipe_made(
+    recipe_id: int,
+    payload: MadeRequest | None = None,
+    dry_run: bool = Query(default=False, description="Only show what would be deducted, change nothing"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> MadeResult:
+    """"Made": subtract the recipe's ingredients from the pantry (soonest-expiring items first)
+    and add the recipe to the cooking history. Missing or insufficient ingredients are listed
+    in `skipped` instead of failing. With ?dry_run=true nothing is saved (used for the
+    confirmation dialog)."""
+    recipe = db.scalar(
+        select(Recipe)
+        .where(Recipe.id == recipe_id)
+        .options(selectinload(Recipe.ingredients).joinedload(RecipeIngredient.ingredient))
+    )
+    if recipe is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipe not found")
+    servings = (payload.servings if payload else None) or recipe.servings
+    result = cook_recipe(db, user.id, recipe, servings=servings, dry_run=dry_run)
+    return MadeResult(
+        dry_run=dry_run,
+        servings=servings,
+        deducted=[vars(d) for d in result.deducted],
+        skipped=[vars(s) for s in result.skipped],
+        pantry=user_pantry(db, user.id),
+        history_id=result.history_entry.id if result.history_entry else None,
+    )

@@ -1239,6 +1239,160 @@
           }
         }
       ]
+    },
+    {
+      "name": "Made (deduct from pantry)",
+      "item": [
+        {
+          "name": "Made - dry run (preview)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"recipeId\")) {",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Has deducted, skipped and pantry lists\", () => {",
+                  "    pm.expect(body.deducted).to.be.an(\"array\");",
+                  "    pm.expect(body.skipped).to.be.an(\"array\");",
+                  "    pm.expect(body.pantry).to.be.an(\"array\");",
+                  "    pm.expect(body.servings).to.eql(2);",
+                  "});",
+                  "pm.test(\"Dry run saves nothing\", () => pm.expect(body.history_id).to.be.null);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/recipes/{{recipeId}}/made?dry_run=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes",
+                "{{recipeId}}",
+                "made"
+              ],
+              "query": [
+                {
+                  "key": "dry_run",
+                  "value": "true"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servings\": 2\n}"
+            }
+          }
+        },
+        {
+          "name": "Made",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"recipeId\")) {",
+                  "    pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Has deducted, skipped and pantry lists\", () => {",
+                  "    pm.expect(body.deducted).to.be.an(\"array\");",
+                  "    pm.expect(body.skipped).to.be.an(\"array\");",
+                  "    pm.expect(body.pantry).to.be.an(\"array\");",
+                  "    pm.expect(body.servings).to.eql(2);",
+                  "});",
+                  "pm.test(\"Saved in the cooking history\", () => pm.expect(body.history_id).to.be.a(\"number\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/recipes/{{recipeId}}/made",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes",
+                "{{recipeId}}",
+                "made"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servings\": 2\n}"
+            }
+          }
+        },
+        {
+          "name": "Made - recipe not found",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404 Not Found\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/recipes/999999/made",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes",
+                "999999",
+                "made"
+              ]
+            }
+          }
+        }
+      ]
     }
   ]
 }
