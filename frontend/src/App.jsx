@@ -5,6 +5,8 @@ import Register from './pages/Register';
 import Pantry from './pages/Pantry';
 import Recipes from './pages/Recipes';
 import RecipeDetail from './pages/RecipeDetail';
+import CookingHistory from './pages/CookingHistory';
+import FavoriteRecipes from './pages/FavoriteRecipes';
 
 function ProtectedRoute({ children }) {
     const token = localStorage.getItem('token');
@@ -44,6 +46,23 @@ export default function App() {
                     element={
                         <ProtectedRoute>
                             <RecipeDetail />
+                        </ProtectedRoute>
+                    }
+                />
+
+                <Route
+                    path="/cooking-history"
+                    element={
+                        <ProtectedRoute>
+                            <CookingHistory />
+                        </ProtectedRoute>
+                    }
+                />
+                <Route
+                    path="/favorite-recipes"
+                    element={
+                        <ProtectedRoute>
+                            <FavoriteRecipes />
                         </ProtectedRoute>
                     }
                 />

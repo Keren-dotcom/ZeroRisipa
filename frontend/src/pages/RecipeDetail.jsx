@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axiosClient, { getErrorMessage } from '../api/axiosClient';
+import { getFavorites, recordCooked, setFavorite } from '../api/history';
+import FavoriteButton from '../components/FavoriteButton';
 import NavBar from './NavBar';
 
 // ---------- load + normalize the recipe from the database ----------
@@ -87,6 +89,10 @@ export default function RecipeDetail() {
     const [pantryItems, setPantryItems] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState('');
+    const [isFavorite, setIsFavorite] = useState(false);
+    const [isSavingFavorite, setIsSavingFavorite] = useState(false);
+    const [isLogging, setIsLogging] = useState(false);
+    const [cookedMessage, setCookedMessage] = useState('');
 
     useEffect(() => {
         let cancelled = false;
@@ -101,6 +107,41 @@ export default function RecipeDetail() {
             .finally(() => { if (!cancelled) setIsLoading(false); });
         return () => { cancelled = true; };
     }, [id]);
+
+    // Is this recipe in the user's favorites? (loaded separately so a failure here doesn't hide the recipe)
+    useEffect(() => {
+        let cancelled = false;
+        getFavorites()
+            .then((favorites) => { if (!cancelled) setIsFavorite(favorites.some((f) => String(f.recipe.id) === String(id))); })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, [id]);
+
+    const toggleFavorite = async (next) => {
+        setIsSavingFavorite(true);
+        try {
+            await setFavorite(recipe.id, next);
+            setIsFavorite(next);
+        } catch (err) {
+            setError(getErrorMessage(err, 'Could not update favorites.'));
+        } finally {
+            setIsSavingFavorite(false);
+        }
+    };
+
+    // Logs the recipe in the cooking history (does not change the pantry yet, see ZER-17)
+    const logCooked = async () => {
+        setIsLogging(true);
+        try {
+            await recordCooked(recipe.id);
+            setCookedMessage('Added to your cooking history.');
+            setError('');
+        } catch (err) {
+            setError(getErrorMessage(err, 'Could not add this recipe to your history.'));
+        } finally {
+            setIsLogging(false);
+        }
+    };
 
     const checks = recipe ? recipe.ingredients.map((ing) => ({ ing, ...checkIngredient(ing, pantryItems) })) : [];
     const missing = checks.filter((c) => c.status !== 'ok');
@@ -120,7 +161,15 @@ export default function RecipeDetail() {
                 {recipe && (
                     <>
                         <header className="py-space-md">
-                            <h1 className="font-headline-xl text-headline-xl text-on-surface mb-space-sm">{recipe.title}</h1>
+                            <div className="flex items-start gap-space-sm">
+                                <h1 className="font-headline-xl text-headline-xl text-on-surface mb-space-sm">{recipe.title}</h1>
+                                <FavoriteButton
+                                    isFavorite={isFavorite}
+                                    disabled={isSavingFavorite}
+                                    onToggle={toggleFavorite}
+                                    className="mt-1 shrink-0"
+                                />
+                            </div>
                             <p className="max-w-lg text-on-surface-variant">{recipe.description}</p>
                             <div className="flex flex-wrap gap-space-sm mt-space-md">
                                 <span className="px-space-md py-1 rounded-full border border-outline-variant text-label-sm">Prep: {recipe.prep} min</span>
@@ -130,6 +179,23 @@ export default function RecipeDetail() {
                                 <span className="px-space-md py-1 rounded-full bg-primary text-on-primary text-label-sm">
                                     Total time: {recipe.prep + recipe.cook} min
                                 </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-space-md mt-space-md">
+                                <button
+                                    type="button"
+                                    onClick={logCooked}
+                                    disabled={isLogging}
+                                    className="flex items-center gap-space-sm px-space-lg h-11 bg-primary text-on-primary rounded-full font-label-md hover:bg-primary-container transition-colors disabled:opacity-60"
+                                >
+                                    <span className="material-symbols-outlined text-[20px]">skillet</span>
+                                    {isLogging ? 'Saving...' : 'I cooked this'}
+                                </button>
+                                {cookedMessage && (
+                                    <span className="text-label-sm text-primary">
+                                        {cookedMessage}{' '}
+                                        <Link to="/cooking-history" className="underline">See history</Link>
+                                    </span>
+                                )}
                             </div>
                         </header>
 
@@ -143,7 +209,7 @@ export default function RecipeDetail() {
                                             className={`flex justify-between items-center px-3 py-2 rounded-lg text-body-sm ${status === 'ok' ? 'bg-surface-container-low' : 'bg-error-container text-on-error-container'
                                                 }`}
                                         >
-                                            <span>{ing.name} · {ing.quantity} {ing.unit}</span>
+                                            <span>{ing.name} Â· {ing.quantity} {ing.unit}</span>
                                             <span className="text-label-sm font-semibold">
                                                 {status === 'ok' ? 'In your pantry' : status === 'partial' ? 'Not enough' : 'Missing'}
                                             </span>

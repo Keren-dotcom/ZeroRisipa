@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
 from app.db.session import get_db
-from app.models import Recipe, RecipeIngredient, RecipePin, RecipeSuggestion, User
+from app.models import Recipe, RecipeFavorite, RecipeIngredient, RecipePin, RecipeSuggestion, User
 from app.schemas.recipe import RecipePage, RecipeRead
 from app.services.gemini_recipes import generate_zero_waste_recipes
 
@@ -26,6 +26,7 @@ class RecipeCard(BaseModel):
     cook_time_minutes: int = 0
     is_pinned: bool = False
     pinned_at: datetime | None = None
+    is_favorite: bool = False
 
 
 class CurrentRecipes(BaseModel):
@@ -33,7 +34,7 @@ class CurrentRecipes(BaseModel):
     ttl_minutes: int
 
 
-def _card(recipe: Recipe, pinned_at: datetime | None = None) -> RecipeCard:
+def _card(recipe: Recipe, pinned_at: datetime | None = None, is_favorite: bool = False) -> RecipeCard:
     return RecipeCard(
         id=recipe.id,
         name=recipe.name,
@@ -43,6 +44,7 @@ def _card(recipe: Recipe, pinned_at: datetime | None = None) -> RecipeCard:
         cook_time_minutes=recipe.cook_time_minutes,
         is_pinned=pinned_at is not None,
         pinned_at=pinned_at,
+        is_favorite=is_favorite,
     )
 
 
@@ -66,8 +68,16 @@ def _current_recipes(db: Session, user_id: int) -> CurrentRecipes:
         .order_by(RecipeSuggestion.generated_at.desc(), Recipe.id.desc())
     ).all()
 
-    items = [_card(recipe, pinned_at) for recipe, pinned_at in pinned]
-    items += [_card(recipe) for recipe in suggested if recipe.id not in pinned_ids]
+    favorite_ids = set(
+        db.scalars(select(RecipeFavorite.recipe_id).where(RecipeFavorite.user_id == user_id)).all()
+    )
+
+    items = [_card(recipe, pinned_at, recipe.id in favorite_ids) for recipe, pinned_at in pinned]
+    items += [
+        _card(recipe, is_favorite=recipe.id in favorite_ids)
+        for recipe in suggested
+        if recipe.id not in pinned_ids
+    ]
     return CurrentRecipes(items=items, ttl_minutes=int(RECIPE_TTL.total_seconds() // 60))
 
 

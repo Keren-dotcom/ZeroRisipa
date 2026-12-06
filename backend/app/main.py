@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.routers import auth, health, ingredients, pantry, recipes
+from app.routers import auth, cooking_history, favorites, health, ingredients, pantry, recipes
 
 settings = get_settings()
 
@@ -21,3 +21,5 @@ app.include_router(auth.router)
 app.include_router(ingredients.router)
 app.include_router(pantry.router)
 app.include_router(recipes.router)
+app.include_router(favorites.router)
+app.include_router(cooking_history.router)
