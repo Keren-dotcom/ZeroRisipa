@@ -9,7 +9,21 @@ export const DIETS = [
     { value: 'gluten_free', label: 'Gluten-free', icon: 'grain', hint: 'No wheat, rye, barley or oats (flour, bread, pasta)' },
 ];
 
+// Time filter (ZER-26): total time = prep + cook. Only one can be on.
+export const TIME_LIMITS = [15, 30, 60];
+
 const STORAGE_KEY = 'recipeDietFilters';
+const TIME_STORAGE_KEY = 'recipeMaxMinutes';
+
+export function loadSavedMaxMinutes() {
+    const saved = Number(localStorage.getItem(TIME_STORAGE_KEY));
+    return TIME_LIMITS.includes(saved) ? saved : null;
+}
+
+export function saveMaxMinutes(maxMinutes) {
+    if (maxMinutes == null) localStorage.removeItem(TIME_STORAGE_KEY);
+    else localStorage.setItem(TIME_STORAGE_KEY, String(maxMinutes));
+}
 
 // The selected filters stay after a refresh (only known values are kept)
 export function loadSavedDiets() {

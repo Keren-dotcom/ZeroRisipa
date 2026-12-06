@@ -1,4 +1,4 @@
-import { DIETS } from '../utils/diets';
+import { DIETS, TIME_LIMITS } from '../utils/diets';
 
 // A tag that another tag already implies is not shown, to keep cards short:
 // vegan implies vegetarian, fasting with fish and lactose-free; fasting with fish implies lactose-free.
@@ -28,6 +28,37 @@ export default function DietBadges({ tags = [], className = '' }) {
     );
 }
 
+const chipClass = (on) =>
+    `inline-flex items-center gap-1 px-space-md h-9 rounded-full border text-label-sm font-label-md transition-colors disabled:opacity-60 ${on
+        ? 'bg-primary border-primary text-on-primary'
+        : 'border-outline-variant text-on-surface-variant hover:border-primary hover:text-primary'
+    }`;
+
+// Time chips: "≤ 15 min", ... `selected` is a number of minutes or null. Clicking the selected chip turns it off.
+export function TimeFilterChips({ selected, onChange, disabled = false }) {
+    return (
+        <div className="flex flex-wrap items-center gap-space-sm" role="group" aria-label="Time filter">
+            {TIME_LIMITS.map((minutes) => {
+                const on = selected === minutes;
+                return (
+                    <button
+                        key={minutes}
+                        type="button"
+                        onClick={() => onChange(on ? null : minutes)}
+                        disabled={disabled}
+                        aria-pressed={on}
+                        title={`Ready in ${minutes} minutes or less (prep + cook)`}
+                        className={chipClass(on)}
+                    >
+                        <span aria-hidden="true" className="material-symbols-outlined text-[18px]">{on ? 'check' : 'timer'}</span>
+                        ≤ {minutes} min
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
 // Row of toggle chips. `selected` is a list of diet values.
 export function DietFilterChips({ selected, onChange, disabled = false }) {
     const toggle = (value) =>
@@ -44,10 +75,7 @@ export function DietFilterChips({ selected, onChange, disabled = false }) {
                         disabled={disabled}
                         aria-pressed={on}
                         title={d.hint}
-                        className={`inline-flex items-center gap-1 px-space-md h-9 rounded-full border text-label-sm font-label-md transition-colors disabled:opacity-60 ${on
-                            ? 'bg-primary border-primary text-on-primary'
-                            : 'border-outline-variant text-on-surface-variant hover:border-primary hover:text-primary'
-                            }`}
+                        className={chipClass(on)}
                     >
                         <span aria-hidden="true" className="material-symbols-outlined text-[18px]">{on ? 'check' : d.icon}</span>
                         {d.label}

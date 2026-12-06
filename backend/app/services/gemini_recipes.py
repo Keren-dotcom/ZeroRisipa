@@ -109,14 +109,17 @@ def _get_unique_recipe_name(db: Session, base_name: str) -> str:
 
 
 # --- Funcția principală apelată din router ---
-def _fallback_recipes(db: Session, diets: list[Diet]) -> list[Recipe]:
-    """A few predefined recipes (that fit the diets), when there is nothing to send to Gemini."""
-    stmt = select(Recipe).where(matches_diets(diets)).order_by(Recipe.name, Recipe.id).limit(3)
+def _fallback_recipes(db: Session, diets: list[Diet], max_minutes: int | None) -> list[Recipe]:
+    """A few predefined recipes (that fit the filters), when there is nothing to send to Gemini."""
+    stmt = select(Recipe).where(matches_diets(diets))
+    if max_minutes is not None:
+        stmt = stmt.where(Recipe.prep_time_minutes + Recipe.cook_time_minutes <= max_minutes)
+    stmt = stmt.order_by(Recipe.name, Recipe.id).limit(3)
     return list(db.scalars(stmt).all())
 
 
 def generate_zero_waste_recipes(
-    db: Session, user: User, diets: list[Diet] | None = None
+    db: Session, user: User, diets: list[Diet] | None = None, max_minutes: int | None = None
 ) -> list[Recipe]:
     diets = list(dict.fromkeys(diets or []))  # unique, order kept
     settings = get_settings()
@@ -147,7 +150,7 @@ def generate_zero_waste_recipes(
 
     # Dacă userul are cămara goală, returnăm rețetele predefinite din DB ca fallback
     if not pantry_items:
-        return _fallback_recipes(db, diets)
+        return _fallback_recipes(db, diets, max_minutes)
 
     today = date.today()
     pantry_lines = []
@@ -189,6 +192,12 @@ def generate_zero_waste_recipes(
             + "; ".join(DIET_RULES[d] for d in diets)
             + ". If a pantry item breaks these rules, do not use it."
         )
+    time_clause = ""
+    if max_minutes is not None:
+        time_clause = (
+            f"\n8. TIME (mandatory): every recipe must be ready in at most {max_minutes} minutes in total"
+            " (prep_time_minutes + cook_time_minutes). Give honest times."
+        )
     category_clause = (
         "\n7. For every ingredient, give its category, exactly one of: "
         + ", ".join(sorted(CATEGORY_TO_GROUP))
@@ -205,7 +214,7 @@ Task:
 1. Generate 6 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
 2. Keep the ingredient names simple, lowercase, and matching the pantry names whenever used (e.g., use exact names like '{pantry_items[0].ingredient.name}'), using compatible units (g, ml, pcs, tbsp, tsp) so the frontend can match quantities accurately.
 3. If a recipe needs 1 or 2 common missing ingredients (like salt, olive oil, garlic, or a missing vegetable) to make the dish complete, include them in the ingredients list as well.
-4. Write clear, step-by-step instructions in English.{avoid_clause}{diet_clause}{category_clause}
+4. Write clear, step-by-step instructions in English.{avoid_clause}{diet_clause}{category_clause}{time_clause}
 """
 
     FALLBACK_MODELS = [
@@ -262,6 +271,16 @@ Task:
     created_recipes: list[Recipe] = []
 
     for gen_recipe in parsed.recipes:
+        total_minutes = max(0, gen_recipe.prep_time_minutes) + max(0, gen_recipe.cook_time_minutes)
+        if max_minutes is not None and total_minutes > max_minutes:
+            logger.warning(
+                "Dropped generated recipe %r: %s min is over the %s min limit",
+                gen_recipe.name,
+                total_minutes,
+                max_minutes,
+            )
+            continue
+
         # Resolve the ingredients first, so the recipe can be checked against the diets
         resolved: list[tuple[Ingredient, GeneratedIngredientSchema]] = []
         seen_ingredient_ids: set[int] = set()

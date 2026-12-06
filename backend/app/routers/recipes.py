@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
@@ -29,6 +29,25 @@ def diet_query(
     ),
 ) -> list[Diet]:
     return diet
+
+
+def max_minutes_query(
+    max_minutes: int | None = Query(
+        default=None,
+        ge=1,
+        le=600,
+        description="Only recipes whose total time (prep + cook) is at most this many minutes",
+    ),
+) -> int | None:
+    return max_minutes
+
+
+def recipe_filter(diets: list[Diet] | None, max_minutes: int | None):
+    """SQL condition for the Recipes page filters: diets (all must match) and total time."""
+    condition = matches_diets(diets or [])
+    if max_minutes is not None:
+        condition = and_(condition, Recipe.prep_time_minutes + Recipe.cook_time_minutes <= max_minutes)
+    return condition
 
 
 class RecipeCard(BaseModel):
@@ -64,10 +83,12 @@ def _card(recipe: Recipe, pinned_at: datetime | None = None, is_favorite: bool =
     )
 
 
-def _current_recipes(db: Session, user_id: int, diets: list[Diet] | None = None) -> CurrentRecipes:
+def _current_recipes(
+    db: Session, user_id: int, diets: list[Diet] | None = None, max_minutes: int | None = None
+) -> CurrentRecipes:
     """Pinned recipes first, then active generated recipes ordered newest-first.
-    With `diets`, only the recipes that fit all of them."""
-    diet_filter = matches_diets(diets or [])
+    With `diets` / `max_minutes`, only the recipes that fit all of them."""
+    diet_filter = recipe_filter(diets, max_minutes)
     cutoff = datetime.now(timezone.utc) - RECIPE_TTL
 
     pinned = db.execute(
@@ -101,9 +122,11 @@ def _current_recipes(db: Session, user_id: int, diets: list[Diet] | None = None)
     return CurrentRecipes(items=items, ttl_minutes=int(RECIPE_TTL.total_seconds() // 60))
 
 
-def pick_recipes(db: Session, user: User, diets: list[Diet] | None = None) -> list[Recipe]:
-    """Generate zero-waste recipes from the user's pantry using Gemini, respecting the diets."""
-    return generate_zero_waste_recipes(db, user, diets or [])
+def pick_recipes(
+    db: Session, user: User, diets: list[Diet] | None = None, max_minutes: int | None = None
+) -> list[Recipe]:
+    """Generate zero-waste recipes from the user's pantry using Gemini, respecting the filters."""
+    return generate_zero_waste_recipes(db, user, diets or [], max_minutes)
 
 
 @router.get("", response_model=RecipePage)
@@ -112,12 +135,14 @@ def list_recipes(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     diets: list[Diet] = Depends(diet_query),
+    max_minutes: int | None = Depends(max_minutes_query),
     db: Session = Depends(get_db),
 ) -> RecipePage:
-    """Predefined recipes, in alphabetical order, paginated. Filter by diet with ?diet=vegan."""
+    """Predefined recipes, in alphabetical order, paginated.
+    Filter by diet with ?diet=vegan and by total time with ?max_minutes=30."""
     stmt = select(Recipe)
-    if diets:
-        stmt = stmt.where(matches_diets(diets))
+    if diets or max_minutes is not None:
+        stmt = stmt.where(recipe_filter(diets, max_minutes))
     if q:
         stmt = stmt.where(Recipe.name.ilike(f"%{q.strip()}%"))
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
@@ -131,31 +156,33 @@ def list_recipes(
 @router.get("/current", response_model=CurrentRecipes)
 def current_recipes(
     diets: list[Diet] = Depends(diet_query),
+    max_minutes: int | None = Depends(max_minutes_query),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> CurrentRecipes:
     """What the Recipes page shows: pinned recipes + recipes generated in the last 15 minutes.
-    With ?diet=..., only the recipes that fit the selected diets."""
-    return _current_recipes(db, user.id, diets)
+    With ?diet=... and ?max_minutes=..., only the recipes that fit the filters."""
+    return _current_recipes(db, user.id, diets, max_minutes)
 
 
 @router.post("/generate", response_model=CurrentRecipes)
 def generate_recipes(
     diets: list[Diet] = Depends(diet_query),
+    max_minutes: int | None = Depends(max_minutes_query),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> CurrentRecipes:
     """"Generate recipes": adds 6 new recipes on top of existing (non-expired) ones. Pins and active recipes are kept.
-    With ?diet=..., Gemini only makes recipes for those diets, and the answer is filtered the same way."""
+    With ?diet=... / ?max_minutes=..., Gemini only makes recipes that fit, and the answer is filtered the same way."""
     now = datetime.now(timezone.utc)
     # Ștergem DOAR sugestiile expirate (mai vechi de 15 min), păstrăm ce e deja generat și activ
     db.execute(
         delete(RecipeSuggestion).where(RecipeSuggestion.generated_at < now - RECIPE_TTL)
     )
-    for recipe in pick_recipes(db, user, diets):
+    for recipe in pick_recipes(db, user, diets, max_minutes):
         db.add(RecipeSuggestion(user_id=user.id, recipe_id=recipe.id, generated_at=now))
     db.commit()
-    return _current_recipes(db, user.id, diets)
+    return _current_recipes(db, user.id, diets, max_minutes)
 
 
 @router.get("/{recipe_id}", response_model=RecipeRead)

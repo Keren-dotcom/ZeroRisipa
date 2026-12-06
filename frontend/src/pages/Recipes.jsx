@@ -2,19 +2,23 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import axiosClient, { getErrorMessage } from '../api/axiosClient';
 import { setFavorite } from '../api/history';
-import DietBadges, { DietFilterChips } from '../components/DietBadges';
+import DietBadges, { DietFilterChips, TimeFilterChips } from '../components/DietBadges';
 import FavoriteButton from '../components/FavoriteButton';
 import MadeDialog from '../components/MadeDialog';
-import { loadSavedDiets, saveDiets } from '../utils/diets';
+import { loadSavedDiets, loadSavedMaxMinutes, saveDiets, saveMaxMinutes } from '../utils/diets';
 import NavBar from './NavBar';
 
 // The backend expects repeated parameters: ?diet=vegan&diet=gluten_free (not diet[]=...)
-const dietParams = (diets) => ({ params: { diet: diets }, paramsSerializer: { indexes: null } });
+// max_minutes is left out when no time filter is on (axios skips undefined values)
+const filterParams = ({ diets, maxMinutes }) => ({
+    params: { diet: diets, max_minutes: maxMinutes ?? undefined },
+    paramsSerializer: { indexes: null },
+});
 
 // Both return { items: [...], ttl_minutes }, with the pinned recipes first.
-// With diets selected, only the recipes that fit all of them (Generate asks Gemini for those too).
-const requestCurrent = (diets) => axiosClient.get('/recipes/current', dietParams(diets)).then((res) => res.data);
-const requestGenerate = (diets) => axiosClient.post('/recipes/generate', null, dietParams(diets)).then((res) => res.data);
+// With filters on (diets, time), only the recipes that fit all of them (Generate asks Gemini for those too).
+const requestCurrent = (filters) => axiosClient.get('/recipes/current', filterParams(filters)).then((res) => res.data);
+const requestGenerate = (filters) => axiosClient.post('/recipes/generate', null, filterParams(filters)).then((res) => res.data);
 
 // Converts a value to a number (the API may send "10" as a string or Decimal); anything invalid becomes 0
 const toMinutes = (value) => {
@@ -40,6 +44,8 @@ export default function Recipes() {
     const [madeRecipe, setMadeRecipe] = useState(null); // recipe whose "Made" dialog is open
     const [madeMessage, setMadeMessage] = useState('');
     const [diets, setDiets] = useState(loadSavedDiets); // selected diet filters, e.g. ['vegan']
+    const [maxMinutes, setMaxMinutes] = useState(loadSavedMaxMinutes); // time filter, e.g. 30, or null
+    const hasFilters = diets.length > 0 || maxMinutes != null;
 
     const applyData = (data) => {
         setRecipes(data.items);
@@ -50,12 +56,12 @@ export default function Recipes() {
     // generated in the last 15 minutes. State is only set in the promise callbacks, never directly in the effect.
     useEffect(() => {
         let cancelled = false;
-        requestCurrent(diets)
+        requestCurrent({ diets, maxMinutes })
             .then((data) => { if (!cancelled) { applyData(data); setError(''); } })
             .catch((err) => { if (!cancelled) setError(getErrorMessage(err, 'Failed to load recipes.')); })
             .finally(() => { if (!cancelled) setIsLoading(false); });
         return () => { cancelled = true; };
-    }, [diets]);
+    }, [diets, maxMinutes]);
 
     const changeDiets = (next) => {
         saveDiets(next);
@@ -63,10 +69,16 @@ export default function Recipes() {
         setDiets(next);
     };
 
+    const changeMaxMinutes = (next) => {
+        saveMaxMinutes(next);
+        setIsLoading(true);
+        setMaxMinutes(next);
+    };
+
     const handleGenerate = async () => {
         setIsGenerating(true);
         try {
-            applyData(await requestGenerate(diets));
+            applyData(await requestGenerate({ diets, maxMinutes }));
             setError('');
         } catch (err) {
             setError(getErrorMessage(err, 'Failed to generate recipes.'));
@@ -80,7 +92,7 @@ export default function Recipes() {
         try {
             if (recipe.is_pinned) await axiosClient.delete(`/recipes/${recipe.id}/pin`);
             else await axiosClient.put(`/recipes/${recipe.id}/pin`);
-            applyData(await requestCurrent(diets)); // the server decides the order: pinned first
+            applyData(await requestCurrent({ diets, maxMinutes })); // the server decides the order: pinned first
             setError('');
         } catch (err) {
             setError(getErrorMessage(err, 'Could not update the pin.'));
@@ -116,8 +128,9 @@ export default function Recipes() {
                     </p>
                 </header>
 
-                <div className="mb-space-md">
+                <div className="mb-space-md flex flex-col gap-space-sm">
                     <DietFilterChips selected={diets} onChange={changeDiets} disabled={isGenerating} />
+                    <TimeFilterChips selected={maxMinutes} onChange={changeMaxMinutes} disabled={isGenerating} />
                 </div>
 
                 <button
@@ -149,7 +162,7 @@ export default function Recipes() {
 
                 {showEmpty && (
                     <div className="mt-space-xl flex justify-center items-center h-48 bg-surface-container-low rounded-xl border border-dashed border-outline-variant text-on-surface-variant text-center px-space-md">
-                        {diets.length > 0
+                        {hasFilters
                             ? 'No recipes match your filters. Press "Generate recipes" to get some that do, or clear the filters.'
                             : 'No recipes yet. Press "Generate recipes" to see what you can cook.'}
                     </div>
