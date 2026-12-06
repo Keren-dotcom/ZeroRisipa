@@ -100,8 +100,8 @@ export default function Pantry() {
                 setIngredientsCatalog(catalogRes.data);
                 setItems(pantryRes.data);
                 setError('');
-            } catch {
-                setError('Failed to load pantry data.');
+            } catch (err) {
+                setError(getErrorMessage(err, 'Failed to load pantry data.'));
             } finally {
                 setIsLoading(false);
             }
