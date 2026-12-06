@@ -1,10 +1,16 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# backend/.env, found from this file's location so it is read whatever folder the
+# command is started from. "utf-8-sig" also accepts files saved by Windows editors with a BOM.
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8-sig", extra="ignore")
 
     postgres_user: str = "zerorisipa"
     postgres_password: str = "zerorisipa"
