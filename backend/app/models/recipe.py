@@ -86,3 +86,40 @@ class RecipeSuggestion(Base):
     generated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
+
+class RecipeFavorite(Base):
+    """A recipe the user marked as favorite (heart). Unlike pins, favorites have their own page."""
+
+    __tablename__ = "recipe_favorites"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    recipe_id: Mapped[int] = mapped_column(
+        ForeignKey("recipes.id", ondelete="CASCADE"), primary_key=True
+    )
+    favorited_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    recipe: Mapped["Recipe"] = relationship()
+
+
+class CookedRecipe(Base):
+    """One entry in a user's cooking history: the user cooked this recipe at `cooked_at`.
+    The same recipe can appear many times. ZER-17's "Made" endpoint will also write here."""
+
+    __tablename__ = "cooked_recipes"
+    __table_args__ = (CheckConstraint("servings > 0", name="servings_positive"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id", ondelete="CASCADE"))
+    servings: Mapped[int] = mapped_column(Integer)
+    cooked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+    recipe: Mapped["Recipe"] = relationship()

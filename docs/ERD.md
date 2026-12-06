@@ -9,6 +9,10 @@ erDiagram
     ingredients ||--o{ pantry_items : "is stored as"
     recipes ||--|{ recipe_ingredients : "contains"
     ingredients ||--o{ recipe_ingredients : "appears in"
+    users ||--o{ recipe_favorites : "favorites"
+    recipes ||--o{ recipe_favorites : "is favorited in"
+    users ||--o{ cooked_recipes : "cooked"
+    recipes ||--o{ cooked_recipes : "is cooked in"
 
     users {
         int id PK
@@ -58,6 +62,20 @@ erDiagram
         numeric quantity "> 0"
         varchar unit
     }
+
+    recipe_favorites {
+        int user_id PK,FK
+        int recipe_id PK,FK
+        timestamptz favorited_at
+    }
+
+    cooked_recipes {
+        int id PK
+        int user_id FK "indexed"
+        int recipe_id FK
+        int servings "> 0"
+        timestamptz cooked_at "indexed"
+    }
 ```
 
 ## Decisions
@@ -68,3 +86,5 @@ erDiagram
 - **Deletes:** deleting a user also deletes their pantry and their own ingredients; deleting a recipe also deletes its ingredient links. An ingredient that is in use somewhere cannot be deleted (`RESTRICT`).
 - **Units:** each row has its own unit (`unit`); `default_unit` is only the suggestion for forms. Converting between units (g ↔ kg) is left to the algorithm task.
 - **`recipe_ingredients`** has a composite primary key `(recipe_id, ingredient_id)`, so an ingredient appears only once per recipe.
+- **`recipe_favorites`** has a composite primary key `(user_id, recipe_id)`, so a recipe is a favorite at most once per user. Favorites are separate from pins (`recipe_pins`): pins keep a recipe on the Recipes page, favorites have their own "Favorite Recipes" page.
+- **`cooked_recipes`** is the cooking history. It has its own `id` because the same recipe can be cooked many times. `POST /cooking-history` only logs a meal; ZER-17's `POST /recipes/{id}/made` will also deduct the pantry and write a row here.

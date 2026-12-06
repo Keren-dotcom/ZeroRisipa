@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import axiosClient, { getErrorMessage } from '../api/axiosClient';
+import { setFavorite } from '../api/history';
+import FavoriteButton from '../components/FavoriteButton';
 import NavBar from './NavBar';
 
 // Both return { items: [...], ttl_minutes }, with the pinned recipes first
@@ -26,6 +28,7 @@ export default function Recipes() {
     const [isLoading, setIsLoading] = useState(true);
     const [isGenerating, setIsGenerating] = useState(false);
     const [pinningId, setPinningId] = useState(null);
+    const [favoritingId, setFavoritingId] = useState(null);
     const [error, setError] = useState('');
 
     const applyData = (data) => {
@@ -67,6 +70,19 @@ export default function Recipes() {
             setError(getErrorMessage(err, 'Could not update the pin.'));
         } finally {
             setPinningId(null);
+        }
+    };
+
+    const toggleFavorite = async (recipe, isFavorite) => {
+        setFavoritingId(recipe.id);
+        try {
+            await setFavorite(recipe.id, isFavorite);
+            setRecipes((prev) => prev.map((r) => (r.id === recipe.id ? { ...r, is_favorite: isFavorite } : r)));
+            setError('');
+        } catch (err) {
+            setError(getErrorMessage(err, 'Could not update favorites.'));
+        } finally {
+            setFavoritingId(null);
         }
     };
 
@@ -119,7 +135,7 @@ export default function Recipes() {
                                     }`}
                             >
                                 <Link to={`/recipes/${recipe.id}`} className="block p-space-md min-h-44">
-                                    <h3 className="font-headline-sm text-on-surface mb-space-sm pr-10">
+                                    <h3 className="font-headline-sm text-on-surface mb-space-sm pr-20">
                                         {recipe.title ?? recipe.name}
                                     </h3>
                                     <p className="text-body-sm text-on-surface-variant">{recipe.description}</p>
@@ -132,7 +148,13 @@ export default function Recipes() {
                                     )}
                                 </Link>
 
-                                {/* The pin button is next to the link, not inside it, so clicking it does not open the recipe */}
+                                {/* The heart and pin buttons are next to the link, not inside it, so clicking them does not open the recipe */}
+                                <FavoriteButton
+                                    isFavorite={Boolean(recipe.is_favorite)}
+                                    disabled={favoritingId === recipe.id}
+                                    onToggle={(next) => toggleFavorite(recipe, next)}
+                                    className="absolute top-3 right-12"
+                                />
                                 <button
                                     type="button"
                                     onClick={() => togglePin(recipe)}
