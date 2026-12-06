@@ -100,7 +100,8 @@ def generate_zero_waste_recipes(db: Session, user: User) -> list[Recipe]:
     # 1. Luăm ingredientele din cămara utilizatorului, sortate după data expirării (cele mai urgente primele)
     pantry_items = db.scalars(
         select(PantryItem)
-        .where(PantryItem.user_id == user.id)
+        # Expired items are not offered to the AI: they shouldn't be eaten
+        .where(PantryItem.user_id == user.id, PantryItem.expiry_date >= date.today())
         .options(joinedload(PantryItem.ingredient))
         .order_by(PantryItem.expiry_date.asc())
     ).all()
@@ -113,9 +114,7 @@ def generate_zero_waste_recipes(db: Session, user: User) -> list[Recipe]:
     pantry_lines = []
     for item in pantry_items:
         days_left = (item.expiry_date - today).days
-        if days_left < 0:
-            urgency = f"EXPIRED {-days_left} days ago"
-        elif days_left == 0:
+        if days_left == 0:
             urgency = "EXPIRES TODAY"
         elif days_left == 1:
             urgency = "expires tomorrow"

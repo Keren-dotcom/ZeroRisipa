@@ -185,3 +185,36 @@ def test_errors(client: TestClient) -> None:
     headers = auth_headers(client, "ana@example.com")
     assert made(client, headers, 999999).status_code == 404
     assert client.post("/recipes/1/made").status_code == 401
+
+
+def test_expired_items_are_not_used(client: TestClient, db_session: Session) -> None:
+    headers = auth_headers(client, "ana@example.com")
+    milk = create_ingredient(client, headers, "Made milk")
+    eggs = create_ingredient(client, headers, "Made eggs")
+    old_milk = add(client, headers, milk, "1000", "ml", -3)
+    fresh_milk = add(client, headers, milk, "300", "ml", 2)
+    old_eggs = add(client, headers, eggs, "6", "pcs", -1)
+    recipe = make_recipe(db_session, [(milk, "200", "ml"), (eggs, "2", "pcs")])
+
+    body = made(client, headers, recipe).json()
+    # Milk comes from the fresh item even though the expired one "expires first"
+    assert [(d["ingredient"], float(d["quantity"])) for d in body["deducted"]] == [("made milk", 200)]
+    assert [(s["ingredient"], s["reason"], float(s["short"])) for s in body["skipped"]] == [
+        ("made eggs", "expired", 2)
+    ]
+    assert pantry(client, headers) == {
+        old_milk: (1000.0, "ml"),
+        fresh_milk: (100.0, "ml"),
+        old_eggs: (6.0, "pcs"),
+    }
+
+
+def test_item_expiring_today_is_still_used(client: TestClient, db_session: Session) -> None:
+    headers = auth_headers(client, "ana@example.com")
+    bread = create_ingredient(client, headers, "Made bread")
+    add(client, headers, bread, "2", "slice", 0)
+    recipe = make_recipe(db_session, [(bread, "2", "slice")])
+
+    body = made(client, headers, recipe).json()
+    assert body["skipped"] == []
+    assert body["pantry"] == []

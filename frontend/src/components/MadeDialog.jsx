@@ -8,6 +8,7 @@ const SKIP_TEXT = {
     missing: 'not in your pantry',
     not_enough: 'not enough',
     unit_mismatch: 'different unit in your pantry, not changed',
+    expired: 'only expired in your pantry, not used',
 };
 
 // Confirmation dialog for the "Made" button (ZER-18).
@@ -123,7 +124,7 @@ export default function MadeDialog({ recipe, onClose, onDone }) {
                             </section>
                         )}
                         <p className="text-label-sm text-on-surface-variant">
-                            Ingredients expiring soonest are used first. The recipe is also added to your cooking history.
+                            Ingredients expiring soonest are used first, expired ones are never used. The recipe is also added to your cooking history.
                         </p>
                     </div>
                 )}
