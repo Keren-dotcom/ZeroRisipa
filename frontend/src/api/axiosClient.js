@@ -52,12 +52,14 @@ export function getErrorMessage(err, fallback) {
   if (err.request && !err.response) {
     return `Cannot reach the server at ${axiosClient.defaults.baseURL}. Check that the backend and the database are running.`;
   }
-  if (err.response?.status >= 500) {
-    return 'Server error. Check the backend terminal: the database may be stopped or need `alembic upgrade head`.';
-  }
+  // The backend's own message comes first (e.g. "GEMINI_API_KEY is not configured on the server.")
   const detail = err.response?.data?.detail;
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
+  // Unexpected crash with no message: the answer is in the backend terminal
+  if (err.response?.status >= 500) {
+    return 'Server error. Check the backend terminal: the database may be stopped or need `alembic upgrade head`.';
+  }
   return fallback;
 }
 
