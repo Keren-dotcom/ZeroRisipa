@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axiosClient, { getErrorMessage } from '../api/axiosClient';
-import { getFavorites, recordCooked, setFavorite } from '../api/history';
+import { getFavorites, setFavorite } from '../api/history';
 import FavoriteButton from '../components/FavoriteButton';
+import MadeDialog from '../components/MadeDialog';
 import NavBar from './NavBar';
 
 // ---------- load + normalize the recipe from the database ----------
@@ -44,6 +45,7 @@ const normalizeRecipe = (raw) => {
         id: r.id,
         title: r.title ?? r.name,
         description: r.description ?? '',
+        servings: Number(r.servings) || 1,
         prep: Number(r.prep_time_minutes ?? r.prep_time ?? 0) || 0,
         cook: Number(r.cook_time_minutes ?? r.cook_time ?? 0) || 0,
         steps,
@@ -53,9 +55,13 @@ const normalizeRecipe = (raw) => {
 
 // ---------- compare with the pantry ----------
 
-// kg and g can be compared; the other units only with themselves
-const toBase = (quantity, unit) =>
-    unit === 'kg' ? { quantity: quantity * 1000, unit: 'g' } : { quantity, unit };
+// kg/g and l/ml can be compared (same rule as the backend's "Made"); other units only with themselves
+const toBase = (quantity, rawUnit) => {
+    const unit = String(rawUnit ?? '').trim().toLowerCase();
+    if (unit === 'kg') return { quantity: quantity * 1000, unit: 'g' };
+    if (unit === 'l') return { quantity: quantity * 1000, unit: 'ml' };
+    return { quantity, unit };
+};
 
 const round = (n) => Math.round(n * 100) / 100;
 
@@ -91,7 +97,7 @@ export default function RecipeDetail() {
     const [error, setError] = useState('');
     const [isFavorite, setIsFavorite] = useState(false);
     const [isSavingFavorite, setIsSavingFavorite] = useState(false);
-    const [isLogging, setIsLogging] = useState(false);
+    const [showMadeDialog, setShowMadeDialog] = useState(false);
     const [cookedMessage, setCookedMessage] = useState('');
 
     useEffect(() => {
@@ -129,18 +135,16 @@ export default function RecipeDetail() {
         }
     };
 
-    // Logs the recipe in the cooking history (does not change the pantry yet, see ZER-17)
-    const logCooked = async () => {
-        setIsLogging(true);
-        try {
-            await recordCooked(recipe.id);
-            setCookedMessage('Added to your cooking history.');
-            setError('');
-        } catch (err) {
-            setError(getErrorMessage(err, 'Could not add this recipe to your history.'));
-        } finally {
-            setIsLogging(false);
-        }
+    // "Made" confirmed: the backend removed the ingredients and logged the recipe in the history
+    const handleMade = (result) => {
+        setPantryItems(result.pantry); // refreshes the ingredient checks below
+        setShowMadeDialog(false);
+        setCookedMessage(
+            result.skipped.length > 0
+                ? 'Pantry updated. Some ingredients were missing, so they were not removed.'
+                : 'Pantry updated.'
+        );
+        setError('');
     };
 
     const checks = recipe ? recipe.ingredients.map((ing) => ({ ing, ...checkIngredient(ing, pantryItems) })) : [];
@@ -183,12 +187,13 @@ export default function RecipeDetail() {
                             <div className="flex flex-wrap items-center gap-space-md mt-space-md">
                                 <button
                                     type="button"
-                                    onClick={logCooked}
-                                    disabled={isLogging}
+                                    onClick={() => { setCookedMessage(''); setShowMadeDialog(true); }}
+                                    disabled={showMadeDialog}
+                                    title="Remove this recipe's ingredients from your pantry"
                                     className="flex items-center gap-space-sm px-space-lg h-11 bg-primary text-on-primary rounded-full font-label-md hover:bg-primary-container transition-colors disabled:opacity-60"
                                 >
                                     <span className="material-symbols-outlined text-[20px]">skillet</span>
-                                    {isLogging ? 'Saving...' : 'I cooked this'}
+                                    Made
                                 </button>
                                 {cookedMessage && (
                                     <span className="text-label-sm text-primary">
@@ -246,6 +251,14 @@ export default function RecipeDetail() {
                     </>
                 )}
             </main>
+
+            {showMadeDialog && recipe && (
+                <MadeDialog
+                    recipe={{ id: recipe.id, name: recipe.title, servings: recipe.servings }}
+                    onClose={() => setShowMadeDialog(false)}
+                    onDone={handleMade}
+                />
+            )}
         </div>
     );
 }

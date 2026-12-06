@@ -22,3 +22,14 @@ export const recordCooked = (recipeId, servings) =>
         .then((res) => res.data);
 
 export const deleteHistoryEntry = (entryId) => axiosClient.delete(`/cooking-history/${entryId}`);
+
+// ---------- "Made": deduct a recipe from the pantry ----------
+
+// POST /recipes/:id/made. With dryRun: true nothing is saved, it only shows what would happen.
+// Returns { dry_run, servings, deducted: [{ingredient, quantity, unit}],
+//           skipped: [{ingredient, reason: 'missing' | 'not_enough' | 'unit_mismatch', short, unit}],
+//           pantry: [...same as GET /pantry...], history_id }
+export const markMade = (recipeId, { servings, dryRun = false } = {}) =>
+    axiosClient
+        .post(`/recipes/${recipeId}/made`, servings ? { servings } : {}, { params: dryRun ? { dry_run: true } : {} })
+        .then((res) => res.data);

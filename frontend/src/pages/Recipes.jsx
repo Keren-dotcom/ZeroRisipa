@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import axiosClient, { getErrorMessage } from '../api/axiosClient';
 import { setFavorite } from '../api/history';
 import FavoriteButton from '../components/FavoriteButton';
+import MadeDialog from '../components/MadeDialog';
 import NavBar from './NavBar';
 
 // Both return { items: [...], ttl_minutes }, with the pinned recipes first
@@ -30,6 +31,8 @@ export default function Recipes() {
     const [pinningId, setPinningId] = useState(null);
     const [favoritingId, setFavoritingId] = useState(null);
     const [error, setError] = useState('');
+    const [madeRecipe, setMadeRecipe] = useState(null); // recipe whose "Made" dialog is open
+    const [madeMessage, setMadeMessage] = useState('');
 
     const applyData = (data) => {
         setRecipes(data.items);
@@ -114,6 +117,13 @@ export default function Recipes() {
                     </p>
                 )}
 
+                {madeMessage && (
+                    <div className="p-space-md mt-space-md bg-primary-container text-on-primary-container rounded-lg font-label-md">
+                        {madeMessage}{' '}
+                        <Link to="/pantry" className="underline">See pantry</Link>
+                    </div>
+                )}
+
                 {error && (
                     <div className="p-space-md mt-space-md bg-error-container text-on-error-container rounded-lg font-label-md">{error}</div>
                 )}
@@ -134,7 +144,7 @@ export default function Recipes() {
                                 className={`relative rounded-xl border bg-surface-container-lowest hover:shadow-sm transition ${recipe.is_pinned ? 'border-primary' : 'border-outline-variant hover:border-primary'
                                     }`}
                             >
-                                <Link to={`/recipes/${recipe.id}`} className="block p-space-md min-h-44">
+                                <Link to={`/recipes/${recipe.id}`} className="block p-space-md pb-14 min-h-44">
                                     <h3 className="font-headline-sm text-on-surface mb-space-sm pr-20">
                                         {recipe.title ?? recipe.name}
                                     </h3>
@@ -148,7 +158,16 @@ export default function Recipes() {
                                     )}
                                 </Link>
 
-                                {/* The heart and pin buttons are next to the link, not inside it, so clicking them does not open the recipe */}
+                                {/* The heart, pin and Made buttons are next to the link, not inside it, so clicking them does not open the recipe */}
+                                <button
+                                    type="button"
+                                    onClick={() => { setMadeMessage(''); setMadeRecipe(recipe); }}
+                                    title="Remove this recipe's ingredients from your pantry"
+                                    className="absolute bottom-3 right-3 flex items-center gap-1 px-3 h-8 rounded-full border border-primary text-primary text-label-sm font-label-md hover:bg-primary hover:text-on-primary transition-colors"
+                                >
+                                    <span className="material-symbols-outlined text-[18px]">skillet</span>
+                                    Made
+                                </button>
                                 <FavoriteButton
                                     isFavorite={Boolean(recipe.is_favorite)}
                                     disabled={favoritingId === recipe.id}
@@ -183,6 +202,17 @@ export default function Recipes() {
                     </div>
                 )}
             </main>
+
+            {madeRecipe && (
+                <MadeDialog
+                    recipe={{ id: madeRecipe.id, name: madeRecipe.title ?? madeRecipe.name, servings: madeRecipe.servings }}
+                    onClose={() => setMadeRecipe(null)}
+                    onDone={() => {
+                        setMadeMessage(`Pantry updated for ${madeRecipe.title ?? madeRecipe.name}.`);
+                        setMadeRecipe(null);
+                    }}
+                />
+            )}
         </div>
     );
 }
