@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { clearSession, hasValidToken } from './api/axiosClient';
 
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -9,8 +10,9 @@ import CookingHistory from './pages/CookingHistory';
 import FavoriteRecipes from './pages/FavoriteRecipes';
 
 function ProtectedRoute({ children }) {
-    const token = localStorage.getItem('token');
-    if (!token) {
+    // No token, or an old expired one: log in again
+    if (!hasValidToken()) {
+        clearSession();
         return <Navigate to="/login" replace />;
     }
     return children;

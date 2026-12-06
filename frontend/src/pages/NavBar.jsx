@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import axiosClient, { clearSession } from '../api/axiosClient';
 import logo from '../assets/logo.png';
 
 const linkClass = ({ isActive }) =>
@@ -8,8 +9,29 @@ const linkClass = ({ isActive }) =>
     }`;
 
 export default function NavBar() {
-    const userEmail = localStorage.getItem('userEmail') || '';
+    const navigate = useNavigate();
+    const [userEmail, setUserEmail] = useState(() => localStorage.getItem('userEmail') || '');
     const [menuOpen, setMenuOpen] = useState(false);
+
+    // Older logins did not save the email: ask the backend who is logged in
+    useEffect(() => {
+        if (userEmail) return;
+        let cancelled = false;
+        axiosClient.get('/auth/me')
+            .then((res) => {
+                if (cancelled) return;
+                localStorage.setItem('userEmail', res.data.email);
+                setUserEmail(res.data.email);
+            })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, [userEmail]);
+
+    const handleLogout = () => {
+        clearSession();
+        setMenuOpen(false);
+        navigate('/login', { replace: true });
+    };
     const dropdownRef = useRef(null);
 
     useEffect(() => {
@@ -90,6 +112,15 @@ export default function NavBar() {
                             </span>
                             <span>Favorite Recipes</span>
                         </Link>
+
+                        <button
+                            type="button"
+                            onClick={handleLogout}
+                            className="w-full flex items-center gap-3 px-4 py-2.5 mt-1 border-t border-outline-variant/30 text-error hover:bg-surface-container-low transition-colors duration-150 font-label-md text-label-md text-left"
+                        >
+                            <span className="material-symbols-outlined text-[20px]">logout</span>
+                            <span>Log out</span>
+                        </button>
                     </div>
                 )}
             </div>
