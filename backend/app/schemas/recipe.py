@@ -53,7 +53,7 @@ class MadeDeducted(BaseModel):
 class MadeSkipped(BaseModel):
     ingredient_id: int
     ingredient: str
-    reason: Literal["missing", "not_enough", "unit_mismatch"]
+    reason: Literal["missing", "not_enough", "unit_mismatch", "expired"]
     short: Decimal  # how much is still missing, in `unit`
     unit: str
 

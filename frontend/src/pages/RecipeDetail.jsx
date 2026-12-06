@@ -65,14 +65,26 @@ const toBase = (quantity, rawUnit) => {
 
 const round = (n) => Math.round(n * 100) / 100;
 
-// Returns { status: 'ok' | 'partial' | 'missing', short?, unit? }
+// Expired = the expiry date is before today (an item expiring today can still be used)
+const todayISO = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const isExpired = (item) => Boolean(item.expiry_date) && item.expiry_date < todayISO();
+
+// Returns { status: 'ok' | 'partial' | 'missing' | 'expired', short?, unit? }
 function checkIngredient(need, pantryItems) {
-    const owned = pantryItems.filter((item) => {
+    const sameIngredient = pantryItems.filter((item) => {
         const itemId = item.ingredient?.id ?? item.ingredient_id;
         if (need.ingredient_id != null && itemId != null) return itemId === need.ingredient_id;
         return item.ingredient?.name.trim().toLowerCase() === need.name.trim().toLowerCase();
     });
-    if (owned.length === 0) return { status: 'missing', short: need.quantity, unit: need.unit };
+    // Expired items don't count: you shouldn't cook with them
+    const owned = sameIngredient.filter((item) => !isExpired(item));
+    if (owned.length === 0) {
+        const status = sameIngredient.length > 0 ? 'expired' : 'missing';
+        return { status, short: need.quantity, unit: need.unit };
+    }
 
     const target = toBase(need.quantity, need.unit);
     // The same ingredient can be in the pantry several times (different expiry dates)
@@ -85,6 +97,8 @@ function checkIngredient(need, pantryItems) {
     if (have >= target.quantity) return { status: 'ok' };
     return { status: 'partial', short: target.quantity - have, unit: target.unit };
 }
+
+const STATUS_LABEL = { ok: 'In your pantry', partial: 'Not enough', missing: 'Missing', expired: 'Expired' };
 
 // ---------- page ----------
 
@@ -216,7 +230,7 @@ export default function RecipeDetail() {
                                         >
                                             <span>{ing.name} · {ing.quantity} {ing.unit}</span>
                                             <span className="text-label-sm font-semibold">
-                                                {status === 'ok' ? 'In your pantry' : status === 'partial' ? 'Not enough' : 'Missing'}
+                                                {STATUS_LABEL[status]}
                                             </span>
                                         </li>
                                     ))}
@@ -233,7 +247,11 @@ export default function RecipeDetail() {
                                             <li key={ing.ingredient_id ?? ing.name} className="flex justify-between items-center px-3 py-2 rounded-lg bg-error-container text-on-error-container text-body-sm">
                                                 <span>{ing.name}</span>
                                                 <span className="text-label-sm font-semibold">
-                                                    {status === 'partial' ? `Need ${round(short)} ${unit} more` : `Need ${round(short)} ${unit}`}
+                                                    {status === 'partial'
+                                                        ? `Need ${round(short)} ${unit} more`
+                                                        : status === 'expired'
+                                                            ? `Expired, need ${round(short)} ${unit} fresh`
+                                                            : `Need ${round(short)} ${unit}`}
                                                 </span>
                                             </li>
                                         ))}

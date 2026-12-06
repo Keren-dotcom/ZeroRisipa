@@ -2,6 +2,8 @@
 
 Rules:
 * Pantry items that expire first are used first (FEFO: first expired, first out).
+* Expired items (expiry_date before today) are never used; if they are all the user has,
+  the ingredient is reported as "expired".
 * kg <-> g and l <-> ml are converted before subtracting. Other units must match exactly.
 * Items that reach 0 are deleted (the table has a `quantity > 0` check).
 * Missing ingredients, not enough quantity and unit mismatches are reported, never raised.
@@ -9,6 +11,7 @@ Rules:
 """
 
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
@@ -27,7 +30,7 @@ _CONVERSIONS: dict[str, tuple[str, Decimal]] = {
     "l": ("ml", Decimal(1000)),
 }
 
-SkipReason = Literal["missing", "not_enough", "unit_mismatch"]
+SkipReason = Literal["missing", "not_enough", "unit_mismatch", "expired"]
 
 
 def normalize_unit(unit: str) -> str:
@@ -100,7 +103,10 @@ def cook_recipe(
     if not dry_run:
         # Lock the rows so two quick clicks can't deduct the same items twice
         stmt = stmt.with_for_update()
-    items = list(db.scalars(stmt).all())
+    all_items = list(db.scalars(stmt).all())
+    today = date.today()
+    items = [item for item in all_items if item.expiry_date >= today]
+    expired_ids = {item.ingredient_id for item in all_items if item.expiry_date < today}
 
     # What is left of each pantry item, in its base unit. Updated as we go, so a recipe that
     # lists the same ingredient twice doesn't use the same grams twice.
@@ -113,7 +119,8 @@ def cook_recipe(
         need = _round(need)
         owned = [item for item in items if item.ingredient_id == link.ingredient_id]
         if not owned:
-            result.skipped.append(Skipped(link.ingredient_id, name, "missing", need, unit))
+            reason = "expired" if link.ingredient_id in expired_ids else "missing"
+            result.skipped.append(Skipped(link.ingredient_id, name, reason, need, unit))
             continue
         comparable = [item for item in owned if to_base(Decimal(1), item.unit)[1] == unit]
         if not comparable:
