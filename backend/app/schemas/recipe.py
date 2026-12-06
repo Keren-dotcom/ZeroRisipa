@@ -24,6 +24,8 @@ class RecipeSummary(BaseModel):
     servings: int
     prep_time_minutes: int
     cook_time_minutes: int = 0
+    # Computed from the ingredients: "vegetarian", "vegan", "fasting", "fasting_fish"
+    diet_tags: list[str] = []
 
 
 class RecipeRead(RecipeSummary):

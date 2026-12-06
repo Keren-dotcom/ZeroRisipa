@@ -34,6 +34,13 @@ class Recipe(TimestampMixin, Base):
         back_populates="recipe", cascade="all, delete-orphan"
     )
 
+    @property
+    def diet_tags(self) -> list[str]:
+        """vegetarian / vegan / fasting / fasting_fish, computed from the ingredients' categories."""
+        from app.services.diet import recipe_diet_tags  # local import: services import the models
+
+        return recipe_diet_tags(self)
+
 
 class RecipeIngredient(Base):
     """Recipe–ingredient link, with the required quantity."""

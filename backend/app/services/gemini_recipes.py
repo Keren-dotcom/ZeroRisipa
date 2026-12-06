@@ -11,6 +11,15 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
 from app.models import Ingredient, PantryItem, Recipe, RecipeIngredient,RecipeSuggestion, User
+from app.services.diet import (
+    CATEGORY_TO_GROUP,
+    DIET_RULES,
+    Diet,
+    diet_group,
+    ingredient_allowed,
+    matches_diets,
+    tags_for_categories,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +29,11 @@ class GeneratedIngredientSchema(BaseModel):
     name: str = Field(description="Numele ingredientului cu litere mici, la singular/forma de bază (ex: 'egg', 'milk', 'tomato')")
     quantity: float = Field(description="Cantitatea necesară în rețetă (număr pozitiv, strict mai mare decât 0)")
     unit: str = Field(description="Unitatea de măsură (ex: 'g', 'ml', 'pcs', 'tbsp')")
+    # Used to compute the recipe's diet tags (vegan, fasting...) for new ingredients
+    category: str = Field(
+        default="",
+        description="Ingredient category, exactly one of: " + ", ".join(sorted(CATEGORY_TO_GROUP)),
+    )
 
 
 class GeneratedRecipeSchema(BaseModel):
@@ -38,11 +52,13 @@ class GeneratedRecipesListSchema(BaseModel):
 
 # --- Funcții ajutătoare pentru baza de date ---
 def _get_or_create_ingredient(
-    db: Session, user_id: int, raw_name: str, default_unit: str
+    db: Session, user_id: int, raw_name: str, default_unit: str, category: str = ""
 ) -> Ingredient:
     """Caută ingredientul în catalogul comun sau în cel al userului; dacă nu există, îl creează."""
     clean_name = raw_name.strip().lower()[:100]
     clean_unit = (default_unit.strip() or "pcs")[:20]
+    # Only categories we know are kept; anything else counts as unknown (no diet tags)
+    clean_category = category.strip().lower() if diet_group(category) else None
 
     # 1. Căutăm mai întâi în catalogul comun (owner_id IS NULL)
     shared = db.scalar(
@@ -62,12 +78,16 @@ def _get_or_create_ingredient(
         )
     )
     if personal is not None:
+        # The user's own ingredients often have no category (added from the Pantry page):
+        # take Gemini's, so recipes using them can get diet tags. A known category is kept.
+        if diet_group(personal.category) is None and clean_category:
+            personal.category = clean_category
         return personal
 
     # 3. Dacă nu există deloc (ex. un ingredient lipsă sugerat de AI), îl creăm pentru user
     new_ing = Ingredient(
         name=clean_name,
-        category="ai-suggested",
+        category=clean_category or "ai-suggested",
         default_unit=clean_unit,
         owner_id=user_id,
     )
@@ -89,7 +109,16 @@ def _get_unique_recipe_name(db: Session, base_name: str) -> str:
 
 
 # --- Funcția principală apelată din router ---
-def generate_zero_waste_recipes(db: Session, user: User) -> list[Recipe]:
+def _fallback_recipes(db: Session, diets: list[Diet]) -> list[Recipe]:
+    """A few predefined recipes (that fit the diets), when there is nothing to send to Gemini."""
+    stmt = select(Recipe).where(matches_diets(diets)).order_by(Recipe.name, Recipe.id).limit(3)
+    return list(db.scalars(stmt).all())
+
+
+def generate_zero_waste_recipes(
+    db: Session, user: User, diets: list[Diet] | None = None
+) -> list[Recipe]:
+    diets = list(dict.fromkeys(diets or []))  # unique, order kept
     settings = get_settings()
     if not settings.gemini_api_key:
         raise HTTPException(
@@ -106,9 +135,19 @@ def generate_zero_waste_recipes(db: Session, user: User) -> list[Recipe]:
         .order_by(PantryItem.expiry_date.asc())
     ).all()
 
+    if diets:
+        # Pantry items the diet doesn't allow are not offered to Gemini. Items with an
+        # unknown category are still offered; the check after generation catches mistakes.
+        pantry_items = [
+            item
+            for item in pantry_items
+            if diet_group(item.ingredient.category) is None
+            or ingredient_allowed(item.ingredient.category, diets)
+        ]
+
     # Dacă userul are cămara goală, returnăm rețetele predefinite din DB ca fallback
     if not pantry_items:
-        return list(db.scalars(select(Recipe).order_by(Recipe.name, Recipe.id).limit(3)).all())
+        return _fallback_recipes(db, diets)
 
     today = date.today()
     pantry_lines = []
@@ -143,6 +182,19 @@ def generate_zero_waste_recipes(db: Session, user: User) -> list[Recipe]:
             + "."
         )
 
+    diet_clause = ""
+    if diets:
+        diet_clause = (
+            "\n6. DIET (mandatory): every recipe must follow ALL of these rules, including the extra ingredients you add: "
+            + "; ".join(DIET_RULES[d] for d in diets)
+            + ". If a pantry item breaks these rules, do not use it."
+        )
+    category_clause = (
+        "\n7. For every ingredient, give its category, exactly one of: "
+        + ", ".join(sorted(CATEGORY_TO_GROUP))
+        + " (e.g. tuna -> fish, butter -> dairy, honey -> honey, lentils -> legumes)."
+    )
+
     prompt = f"""
 You are a smart zero-waste culinary assistant for a student pantry app.
 Here are the ingredients currently in the user's pantry, sorted by expiration urgency:
@@ -152,7 +204,7 @@ Task:
 1. Generate 6 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
 2. Keep the ingredient names simple, lowercase, and matching the pantry names whenever used (e.g., use exact names like '{pantry_items[0].ingredient.name}'), using compatible units (g, ml, pcs, tbsp, tsp) so the frontend can match quantities accurately.
 3. If a recipe needs 1 or 2 common missing ingredients (like salt, olive oil, garlic, or a missing vegetable) to make the dish complete, include them in the ingredients list as well.
-4. Write clear, step-by-step instructions in English.{avoid_clause}
+4. Write clear, step-by-step instructions in English.{avoid_clause}{diet_clause}{category_clause}
 """
 
     FALLBACK_MODELS = [
@@ -209,6 +261,35 @@ Task:
     created_recipes: list[Recipe] = []
 
     for gen_recipe in parsed.recipes:
+        # Resolve the ingredients first, so the recipe can be checked against the diets
+        resolved: list[tuple[Ingredient, GeneratedIngredientSchema]] = []
+        seen_ingredient_ids: set[int] = set()
+        for gen_ing in gen_recipe.ingredients:
+            ing_obj = _get_or_create_ingredient(
+                db=db,
+                user_id=user.id,
+                raw_name=gen_ing.name,
+                default_unit=gen_ing.unit,
+                category=gen_ing.category,
+            )
+            # Evităm duplicatele de ingredient în aceeași rețetă (cheie primară compusă recipe_id + ingredient_id)
+            if ing_obj.id in seen_ingredient_ids:
+                continue
+            seen_ingredient_ids.add(ing_obj.id)
+            resolved.append((ing_obj, gen_ing))
+
+        if diets:
+            tags = tags_for_categories(ing.category for ing, _ in resolved)
+            if not all(d.value in tags for d in diets):
+                logger.warning(
+                    "Dropped generated recipe %r: tags %s don't fit diets %s (ingredients: %s)",
+                    gen_recipe.name,
+                    tags,
+                    [d.value for d in diets],
+                    ", ".join(f"{ing.name} [{ing.category}]" for ing, _ in resolved),
+                )
+                continue
+
         unique_name = _get_unique_recipe_name(db, gen_recipe.name)
         instructions_text = "\n".join(
             step.strip() for step in gen_recipe.steps if step.strip()
@@ -225,19 +306,7 @@ Task:
         db.add(db_recipe)
         db.flush()  # obținem db_recipe.id
 
-        # Evităm duplicatele de ingredient în aceeași rețetă (cheie primară compusă recipe_id + ingredient_id)
-        seen_ingredient_ids: set[int] = set()
-        for gen_ing in gen_recipe.ingredients:
-            ing_obj = _get_or_create_ingredient(
-                db=db,
-                user_id=user.id,
-                raw_name=gen_ing.name,
-                default_unit=gen_ing.unit,
-            )
-            if ing_obj.id in seen_ingredient_ids:
-                continue
-            seen_ingredient_ids.add(ing_obj.id)
-
+        for ing_obj, gen_ing in resolved:
             qty = Decimal(str(round(max(0.01, gen_ing.quantity), 2)))
             link = RecipeIngredient(
                 recipe_id=db_recipe.id,

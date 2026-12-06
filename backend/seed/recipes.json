@@ -186,5 +186,51 @@
       {"name": "butter", "quantity": 15, "unit": "g"},
       {"name": "eggs", "quantity": 2, "unit": "pcs"}
     ]
+  },
+  {
+    "name": "Tuna pasta salad",
+    "description": "Quick lunch for a fasting day with fish allowed. Uses up tomatoes and cucumber.",
+    "instructions": "1. Boil the pasta in salted water, then rinse it with cold water.\n2. Dice the tomatoes, cucumber and onion.\n3. Mix everything with the drained tuna, oil and lemon juice.",
+    "servings": 2,
+    "prep_time_minutes": 20,
+    "ingredients": [
+      {"name": "pasta", "quantity": 150, "unit": "g"},
+      {"name": "canned tuna", "quantity": 160, "unit": "g"},
+      {"name": "tomatoes", "quantity": 2, "unit": "pcs"},
+      {"name": "cucumber", "quantity": 1, "unit": "pcs"},
+      {"name": "onion", "quantity": 0.5, "unit": "pcs"},
+      {"name": "oil", "quantity": 20, "unit": "ml"},
+      {"name": "lemon", "quantity": 0.5, "unit": "pcs"}
+    ]
+  },
+  {
+    "name": "Bean stew",
+    "description": "Classic fasting dish. Good for carrots, peppers and onions that are getting soft.",
+    "instructions": "1. Sauté the chopped onion, carrot and bell pepper in oil for 5 minutes.\n2. Add the drained beans, tomato paste and 300 ml water.\n3. Simmer for 15 minutes, season with salt and pepper and add the chopped parsley.",
+    "servings": 3,
+    "prep_time_minutes": 30,
+    "ingredients": [
+      {"name": "canned beans", "quantity": 400, "unit": "g"},
+      {"name": "onion", "quantity": 1, "unit": "pcs"},
+      {"name": "carrot", "quantity": 1, "unit": "pcs"},
+      {"name": "bell pepper", "quantity": 1, "unit": "pcs"},
+      {"name": "tomato paste", "quantity": 50, "unit": "g"},
+      {"name": "oil", "quantity": 20, "unit": "ml"},
+      {"name": "salt", "quantity": 5, "unit": "g"},
+      {"name": "pepper", "quantity": 2, "unit": "g"},
+      {"name": "parsley", "quantity": 10, "unit": "g"}
+    ]
+  },
+  {
+    "name": "Baked apples with honey",
+    "description": "Saves wrinkly apples. Vegetarian, but not vegan because of the honey.",
+    "instructions": "1. Core the apples and put them in a baking dish.\n2. Fill each apple with oats and a spoon of honey.\n3. Bake at 180°C for 25 minutes.",
+    "servings": 2,
+    "prep_time_minutes": 35,
+    "ingredients": [
+      {"name": "apples", "quantity": 4, "unit": "pcs"},
+      {"name": "honey", "quantity": 40, "unit": "g"},
+      {"name": "rolled oats", "quantity": 40, "unit": "g"}
+    ]
   }
 ]
