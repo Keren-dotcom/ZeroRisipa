@@ -29,7 +29,7 @@ class GeneratedIngredientSchema(BaseModel):
     name: str = Field(description="Numele ingredientului cu litere mici, la singular/forma de bază (ex: 'egg', 'milk', 'tomato')")
     quantity: float = Field(description="Cantitatea necesară în rețetă (număr pozitiv, strict mai mare decât 0)")
     unit: str = Field(description="Unitatea de măsură (ex: 'g', 'ml', 'pcs', 'tbsp')")
-    # Used to compute the recipe's diet tags (vegan, fasting...) for new ingredients
+    # Used to compute the recipe's diet tags (vegan, gluten-free...) for new ingredients
     category: str = Field(
         default="",
         description="Ingredient category, exactly one of: " + ", ".join(sorted(CATEGORY_TO_GROUP)),
@@ -192,7 +192,8 @@ def generate_zero_waste_recipes(
     category_clause = (
         "\n7. For every ingredient, give its category, exactly one of: "
         + ", ".join(sorted(CATEGORY_TO_GROUP))
-        + " (e.g. tuna -> fish, butter -> dairy, honey -> honey, lentils -> legumes)."
+        + " (e.g. tuna -> fish, butter -> dairy, honey -> honey, lentils -> legumes,"
+        + " flour/bread/pasta/oats -> grains, rice/corn/buckwheat -> gluten-free grains, soy sauce -> condiments)."
     )
 
     prompt = f"""

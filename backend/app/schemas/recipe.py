@@ -24,7 +24,7 @@ class RecipeSummary(BaseModel):
     servings: int
     prep_time_minutes: int
     cook_time_minutes: int = 0
-    # Computed from the ingredients: "vegetarian", "vegan", "fasting", "fasting_fish"
+    # Computed from the ingredients: "vegetarian", "vegan", "fasting_fish", "lactose_free", "gluten_free"
     diet_tags: list[str] = []
 
 

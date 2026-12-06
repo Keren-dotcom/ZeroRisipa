@@ -25,7 +25,7 @@ WITH_INGREDIENTS = selectinload(Recipe.ingredients).joinedload(RecipeIngredient.
 def diet_query(
     diet: list[Diet] = Query(
         default=[],
-        description="Only recipes that fit ALL these diets (repeat the parameter: ?diet=vegan&diet=fasting)",
+        description="Only recipes that fit ALL these diets (repeat the parameter: ?diet=vegan&diet=gluten_free)",
     ),
 ) -> list[Diet]:
     return diet

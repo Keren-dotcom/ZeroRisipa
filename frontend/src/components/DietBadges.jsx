@@ -1,18 +1,23 @@
 import { DIETS } from '../utils/diets';
 
 // A tag that another tag already implies is not shown, to keep cards short:
-// vegan implies vegetarian, fasting implies fasting with fish.
-const IMPLIED_BY = { vegetarian: 'vegan', fasting_fish: 'fasting' };
+// vegan implies vegetarian, fasting with fish and lactose-free; fasting with fish implies lactose-free.
+const IMPLIED_BY = {
+    vegetarian: ['vegan'],
+    fasting_fish: ['vegan'],
+    lactose_free: ['vegan', 'fasting_fish'],
+};
 
 // Small badges, e.g. "Vegan · Fasting", from a recipe's diet_tags
 export default function DietBadges({ tags = [], className = '' }) {
-    const shown = DIETS.filter((d) => tags.includes(d.value) && !tags.includes(IMPLIED_BY[d.value]));
+    const shown = DIETS.filter((d) => tags.includes(d.value) && !(IMPLIED_BY[d.value] ?? []).some((t) => tags.includes(t)));
     if (shown.length === 0) return null;
     return (
         <div className={`flex flex-wrap gap-1 ${className}`}>
             {shown.map((d) => (
                 <span
                     key={d.value}
+                    title={d.hint}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-label-sm"
                 >
                     <span aria-hidden="true" className="material-symbols-outlined text-[14px]">{d.icon}</span>
@@ -38,6 +43,7 @@ export function DietFilterChips({ selected, onChange, disabled = false }) {
                         onClick={() => toggle(d.value)}
                         disabled={disabled}
                         aria-pressed={on}
+                        title={d.hint}
                         className={`inline-flex items-center gap-1 px-space-md h-9 rounded-full border text-label-sm font-label-md transition-colors disabled:opacity-60 ${on
                             ? 'bg-primary border-primary text-on-primary'
                             : 'border-outline-variant text-on-surface-variant hover:border-primary hover:text-primary'

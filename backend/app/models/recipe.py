@@ -36,7 +36,7 @@ class Recipe(TimestampMixin, Base):
 
     @property
     def diet_tags(self) -> list[str]:
-        """vegetarian / vegan / fasting / fasting_fish, computed from the ingredients' categories."""
+        """vegetarian / vegan / fasting_fish / lactose_free / gluten_free, computed from the ingredients' categories."""
         from app.services.diet import recipe_diet_tags  # local import: services import the models
 
         return recipe_diet_tags(self)

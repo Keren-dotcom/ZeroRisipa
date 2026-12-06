@@ -991,6 +991,56 @@
           }
         },
         {
+          "name": "List recipes - gluten-free + lactose-free",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Every recipe fits both diets\", () => {",
+                  "    pm.response.json().items.forEach((r) => {",
+                  "        pm.expect(r.diet_tags).to.include(\"gluten_free\");",
+                  "        pm.expect(r.diet_tags).to.include(\"lactose_free\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/recipes?diet=gluten_free&diet=lactose_free&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes"
+              ],
+              "query": [
+                {
+                  "key": "diet",
+                  "value": "gluten_free"
+                },
+                {
+                  "key": "diet",
+                  "value": "lactose_free"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
           "name": "List recipes - unknown diet",
           "event": [
             {

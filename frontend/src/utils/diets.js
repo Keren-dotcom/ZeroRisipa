@@ -1,10 +1,12 @@
 // Diet filters (ZER-16). The backend computes each recipe's `diet_tags` from its ingredients.
-// Material Symbols icon names, shown on the chips and badges.
+// Material Symbols icon names, shown on the chips and badges. There is no plain "Fasting"
+// filter: Orthodox fasting ("de post") allows exactly what Vegan allows.
 export const DIETS = [
-    { value: 'vegetarian', label: 'Vegetarian', icon: 'egg_alt' },
-    { value: 'vegan', label: 'Vegan', icon: 'eco' },
-    { value: 'fasting', label: 'Fasting', icon: 'spa' },
-    { value: 'fasting_fish', label: 'Fasting with fish', icon: 'set_meal' },
+    { value: 'vegetarian', label: 'Vegetarian', icon: 'egg_alt', hint: 'No meat or fish' },
+    { value: 'vegan', label: 'Vegan', icon: 'eco', hint: 'Only plants. Also fine for Orthodox fasting ("de post")' },
+    { value: 'fasting_fish', label: 'Fasting with fish', icon: 'set_meal', hint: 'Vegan, but fish is allowed ("dezlegare la pește")' },
+    { value: 'lactose_free', label: 'Lactose-free', icon: 'no_drinks', hint: 'No milk, butter, cheese, cream or yogurt' },
+    { value: 'gluten_free', label: 'Gluten-free', icon: 'grain', hint: 'No wheat, rye, barley or oats (flour, bread, pasta)' },
 ];
 
 const STORAGE_KEY = 'recipeDietFilters';

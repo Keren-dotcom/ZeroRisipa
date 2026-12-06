@@ -8,7 +8,7 @@ import MadeDialog from '../components/MadeDialog';
 import { loadSavedDiets, saveDiets } from '../utils/diets';
 import NavBar from './NavBar';
 
-// The backend expects repeated parameters: ?diet=vegan&diet=fasting (not diet[]=...)
+// The backend expects repeated parameters: ?diet=vegan&diet=gluten_free (not diet[]=...)
 const dietParams = (diets) => ({ params: { diet: diets }, paramsSerializer: { indexes: null } });
 
 // Both return { items: [...], ttl_minutes }, with the pinned recipes first.
