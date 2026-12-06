@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axiosClient, { getErrorMessage } from '../api/axiosClient';
 import { getFavorites, setFavorite } from '../api/history';
+import DietBadges from '../components/DietBadges';
 import FavoriteButton from '../components/FavoriteButton';
 import MadeDialog from '../components/MadeDialog';
 import NavBar from './NavBar';
@@ -45,6 +46,7 @@ const normalizeRecipe = (raw) => {
         id: r.id,
         title: r.title ?? r.name,
         description: r.description ?? '',
+        dietTags: r.diet_tags ?? [],
         servings: Number(r.servings) || 1,
         prep: Number(r.prep_time_minutes ?? r.prep_time ?? 0) || 0,
         cook: Number(r.cook_time_minutes ?? r.cook_time ?? 0) || 0,
@@ -189,6 +191,7 @@ export default function RecipeDetail() {
                                 />
                             </div>
                             <p className="max-w-lg text-on-surface-variant">{recipe.description}</p>
+                            <DietBadges tags={recipe.dietTags} className="mt-space-sm" />
                             <div className="flex flex-wrap gap-space-sm mt-space-md">
                                 <span className="px-space-md py-1 rounded-full border border-outline-variant text-label-sm">Prep: {recipe.prep} min</span>
                                 <span className="px-space-md py-1 rounded-full border border-outline-variant text-label-sm">

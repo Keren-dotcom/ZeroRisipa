@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../api/axiosClient';
 import { getFavorites, setFavorite } from '../api/history';
+import DietBadges from '../components/DietBadges';
 import FavoriteButton from '../components/FavoriteButton';
 import NavBar from './NavBar';
 
@@ -70,6 +71,7 @@ export default function FavoriteRecipes() {
                                 <Link to={`/recipes/${recipe.id}`} className="block p-space-md min-h-44">
                                     <h3 className="font-headline-sm text-on-surface mb-space-sm pr-10">{recipe.name}</h3>
                                     <p className="text-body-sm text-on-surface-variant">{recipe.description}</p>
+                                    <DietBadges tags={recipe.diet_tags} className="mt-space-sm" />
                                     {totalTime(recipe) > 0 && (
                                         <p className="text-label-sm text-primary mt-space-sm">{totalTime(recipe)} min total</p>
                                     )}

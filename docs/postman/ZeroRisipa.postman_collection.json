@@ -862,6 +862,7 @@
                   "    pm.expect(page.limit).to.eql(5);",
                   "    pm.expect(page.items.length).to.be.at.most(5);",
                   "});",
+                  "pm.test(\"Recipes have diet_tags\", () => page.items.forEach((r) => pm.expect(r.diet_tags).to.be.an(\"array\")));",
                   "// If the seed was not run, the list is empty and the detail request is skipped.",
                   "pm.collectionVariables.set(\"recipeId\", page.items.length ? page.items[0].id : \"\");"
                 ]
@@ -887,6 +888,186 @@
                 {
                   "key": "offset",
                   "value": "0"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "List recipes - vegan",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const page = pm.response.json();",
+                  "pm.test(\"Every recipe is tagged vegan\", () => {",
+                  "    page.items.forEach((r) => pm.expect(r.diet_tags).to.include(\"vegan\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/recipes?diet=vegan&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes"
+              ],
+              "query": [
+                {
+                  "key": "diet",
+                  "value": "vegan"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "List recipes - vegetarian + fasting with fish",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Every recipe fits both diets\", () => {",
+                  "    pm.response.json().items.forEach((r) => {",
+                  "        pm.expect(r.diet_tags).to.include(\"vegetarian\");",
+                  "        pm.expect(r.diet_tags).to.include(\"fasting_fish\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/recipes?diet=vegetarian&diet=fasting_fish&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes"
+              ],
+              "query": [
+                {
+                  "key": "diet",
+                  "value": "vegetarian"
+                },
+                {
+                  "key": "diet",
+                  "value": "fasting_fish"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "List recipes - gluten-free + lactose-free",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Every recipe fits both diets\", () => {",
+                  "    pm.response.json().items.forEach((r) => {",
+                  "        pm.expect(r.diet_tags).to.include(\"gluten_free\");",
+                  "        pm.expect(r.diet_tags).to.include(\"lactose_free\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/recipes?diet=gluten_free&diet=lactose_free&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes"
+              ],
+              "query": [
+                {
+                  "key": "diet",
+                  "value": "gluten_free"
+                },
+                {
+                  "key": "diet",
+                  "value": "lactose_free"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "List recipes - unknown diet",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 for an unknown diet\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/recipes?diet=keto",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes"
+              ],
+              "query": [
+                {
+                  "key": "diet",
+                  "value": "keto"
                 }
               ]
             },
