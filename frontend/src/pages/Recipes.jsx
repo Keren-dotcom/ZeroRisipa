@@ -138,7 +138,7 @@ export default function Recipes() {
                     disabled={isGenerating}
                     className="px-space-xl h-12 bg-primary text-on-primary rounded-full font-label-md hover:bg-primary-container transition-colors disabled:opacity-60"
                 >
-                    {isGenerating ? 'Generating... (up to a minute)' : 'Generate recipes'}
+                    {isGenerating ? 'Generating...' : 'Generate recipes'}
                 </button>
 
                 {recipes.length > 0 && (

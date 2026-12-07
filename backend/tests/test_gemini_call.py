@@ -74,11 +74,12 @@ def test_invalid_key_stops_at_once(fake_client) -> None:
     assert len(fake.calls) == 1
 
 
-def test_all_timeouts_give_a_short_message(fake_client) -> None:
+def test_timeout_stops_at_once_with_a_short_message(fake_client) -> None:
     deadline = _api_error(504, "DEADLINE_EXCEEDED", "Deadline expired before operation could complete.")
-    fake_client([deadline] * len(gemini_recipes.GEMINI_MODELS))
+    fake = fake_client([deadline])
     with pytest.raises(HTTPException) as exc:
         gemini_recipes._ask_gemini("key", "prompt")
+    assert len(fake.calls) == 1  # slower models are not tried: the user would only wait more
     assert exc.value.status_code == 504
     assert exc.value.detail == gemini_recipes.MSG_TIMEOUT  # no raw Google error for the user
 
@@ -92,10 +93,11 @@ def test_quota_errors_say_busy(fake_client) -> None:
 
 
 def test_stops_when_time_budget_is_used(fake_client, monkeypatch) -> None:
-    clock = iter([0, 0, 60, 60, 60, 60])  # the first attempt "takes" 60 s of the 70 s budget
-    monkeypatch.setattr(gemini_recipes.time, "monotonic", lambda: next(clock, 60))
-    fake = fake_client([_api_error(504, "DEADLINE_EXCEEDED", "Deadline expired")])
+    clock = iter([0, 0, 22, 22, 22, 22])  # the first attempt "takes" 22 s of the 25 s budget
+    monkeypatch.setattr(gemini_recipes.time, "monotonic", lambda: next(clock, 22))
+    fake = fake_client([_api_error(500, "INTERNAL", "Internal error")])
     with pytest.raises(HTTPException) as exc:
         gemini_recipes._ask_gemini("key", "prompt")
-    assert len(fake.calls) == 1  # 10 s left is not enough for another model
-    assert exc.value.status_code == 504
+    assert len(fake.calls) == 1  # 3 s left is not enough for another model
+    assert exc.value.status_code == 502
+

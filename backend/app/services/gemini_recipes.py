@@ -48,7 +48,7 @@ class GeneratedRecipeSchema(BaseModel):
 
 
 class GeneratedRecipesListSchema(BaseModel):
-    recipes: list[GeneratedRecipeSchema] = Field(description="Listă cu 6 rețete generate")
+    recipes: list[GeneratedRecipeSchema] = Field(description="The generated recipes")
 
 
 # --- Funcții ajutătoare pentru baza de date ---
@@ -111,8 +111,12 @@ def _get_unique_recipe_name(db: Session, base_name: str) -> str:
 
 
 # --- Calling Gemini ---
+# How many recipes one press of "Generate recipes" asks for. The answer time grows with the
+# length of the answer, so fewer, shorter recipes come back much faster.
+RECIPES_PER_GENERATION = 3
+
 # Models tried in order. Only models that exist on the Gemini API: an unknown name costs a
-# round trip for nothing. Fast "lite" models first; generating 6 recipes doesn't need a big model.
+# round trip for nothing. The fastest ("lite") models first.
 GEMINI_MODELS = [
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
@@ -120,13 +124,12 @@ GEMINI_MODELS = [
     "gemini-2.5-flash-lite",
 ]
 # How long one model may take. The SDK also sends this to Google as the server deadline
-# (X-Server-Timeout): the old 15 s was shorter than a 6-recipe answer, so every model ended
-# with "504 DEADLINE_EXCEEDED" and the user waited ~15 s per model before seeing an error.
-GEMINI_REQUEST_TIMEOUT_S = 45
-# Total time for all attempts together, so the user never waits much more than a minute.
-GEMINI_TOTAL_BUDGET_S = 70
+# (X-Server-Timeout). A normal answer takes a few seconds; this is only the worst case.
+GEMINI_REQUEST_TIMEOUT_S = 20
+# Total time for all attempts together.
+GEMINI_TOTAL_BUDGET_S = 25
 # Don't start another model with less time than this left: it would only time out.
-GEMINI_MIN_ATTEMPT_S = 15
+GEMINI_MIN_ATTEMPT_S = 5
 
 MSG_TIMEOUT = "The AI took too long to answer. Please try again in a minute."
 MSG_BUSY = "The AI service is busy or out of free quota right now. Please try again in a minute."
@@ -199,6 +202,9 @@ def _ask_gemini(api_key: str, prompt: str) -> GeneratedRecipesListSchema:
             except Exception as e:  # timeouts, 5xx, network errors, invalid JSON
                 errors_seen.append(e)
                 logger.warning("Gemini %s failed after %.1f s: %s", model, time.monotonic() - t0, e)
+                if _is_timeout(e):
+                    # The next models are not faster: trying them would only make the user wait more
+                    raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=MSG_TIMEOUT)
                 break
 
     logger.error("No Gemini model could generate recipes (%.1f s): %s", time.monotonic() - started, errors_seen)
@@ -312,10 +318,10 @@ Here are the ingredients currently in the user's pantry, sorted by expiration ur
 {pantry_summary}
 
 Task:
-1. Generate 6 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
+1. Generate {RECIPES_PER_GENERATION} distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
 2. Keep the ingredient names simple, lowercase, and matching the pantry names whenever used (e.g., use exact names like '{pantry_items[0].ingredient.name}'), using compatible units (g, ml, pcs, tbsp, tsp) so the frontend can match quantities accurately.
 3. If a recipe needs 1 or 2 common missing ingredients (like salt, olive oil, garlic, or a missing vegetable) to make the dish complete, include them in the ingredients list as well.
-4. Write clear, step-by-step instructions in English: at most 6 short steps per recipe, and a one-sentence description.{avoid_clause}{diet_clause}{category_clause}{time_clause}
+4. Write clear, step-by-step instructions in English: at most 5 short steps per recipe, and a one-sentence description. Be concise.{avoid_clause}{diet_clause}{category_clause}{time_clause}
 """
 
     parsed = _ask_gemini(settings.gemini_api_key, prompt)
