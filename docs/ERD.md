@@ -13,6 +13,7 @@ erDiagram
     recipes ||--o{ recipe_favorites : "is favorited in"
     users ||--o{ cooked_recipes : "cooked"
     recipes ||--o{ cooked_recipes : "is cooked in"
+    users ||--o{ custom_filters : "owns"
 
     users {
         int id PK
@@ -76,6 +77,16 @@ erDiagram
         int servings "> 0"
         timestamptz cooked_at "indexed"
     }
+
+    custom_filters {
+        int id PK
+        int user_id FK "indexed"
+        varchar name "unique per user"
+        json excluded_categories
+        json excluded_ingredient_ids
+        timestamptz created_at
+        timestamptz updated_at
+    }
 ```
 
 ## Decisions
@@ -88,3 +99,4 @@ erDiagram
 - **`recipe_ingredients`** has a composite primary key `(recipe_id, ingredient_id)`, so an ingredient appears only once per recipe.
 - **`recipe_favorites`** has a composite primary key `(user_id, recipe_id)`, so a recipe is a favorite at most once per user. Favorites are separate from pins (`recipe_pins`): pins keep a recipe on the Recipes page, favorites have their own "Favorite Recipes" page.
 - **`cooked_recipes`** is the cooking history. It has its own `id` because the same recipe can be cooked many times. `POST /cooking-history` only logs a meal; ZER-17's `POST /recipes/{id}/made` will also deduct the pantry and write a row here.
+- **`custom_filters`** stores each user's named recipe exclusions. Filter names are unique per user; category and ingredient exclusions are JSON lists.

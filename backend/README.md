@@ -29,7 +29,7 @@ backend/
 
 ## Database
 
-Tables: `users`, `ingredients`, `pantry_items`, `recipes`, `recipe_ingredients`. The ERD and the design decisions are in [docs/ERD.md](../docs/ERD.md).
+Tables: `users`, `ingredients`, `pantry_items`, `recipes`, `recipe_ingredients`, `custom_filters`. The ERD and the design decisions are in [docs/ERD.md](../docs/ERD.md).
 
 ## Requirements
 
@@ -156,6 +156,19 @@ Every `/pantry` endpoint requires login. Each user only sees and changes their o
 | `GET /recipes/{id}` | the recipe with instructions and ingredients (quantity + unit) |
 
 To add or change recipes, edit `seed/recipes.json` and run `python -m app.seed` again. Every ingredient in a recipe must exist in `seed/ingredients.json` (names are compared case-insensitively); otherwise the script stops and tells you what is missing.
+
+## Custom filters
+
+All `/filters` endpoints require login. Each filter belongs to its creator; other users receive 404 when requesting or changing it.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /filters` | lists your saved filters |
+| `POST /filters` | creates `{"name", "excluded_categories": [], "excluded_ingredient_ids": []}` |
+| `PATCH /filters/{id}` | updates the fields you send |
+| `DELETE /filters/{id}` | deletes the filter |
+
+Pass one or more `filter_id` query parameters to `GET /recipes`, `GET /recipes/current`, or `POST /recipes/generate`. Selected saved filters and diet filters are combined; recipes containing any excluded category or ingredient are omitted.
 
 ## New migrations
 
