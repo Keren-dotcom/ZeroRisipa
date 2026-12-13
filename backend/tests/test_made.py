@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.models import CookedRecipe, Recipe, RecipeIngredient
-from app.services.cooking import to_base
+from app.services.units import density, to_base
 from tests.test_pantry import auth_headers, create_ingredient
 
 
@@ -49,6 +49,16 @@ def test_to_base() -> None:
     assert to_base(Decimal("1.5"), "kg") == (Decimal("1500.0"), "g")
     assert to_base(Decimal("2"), " L ") == (Decimal("2000"), "ml")
     assert to_base(Decimal("3"), "pcs") == (Decimal("3"), "pcs")
+    assert to_base(Decimal("2"), "tbsp") == (Decimal("30"), "ml")
+    assert to_base(Decimal("1"), "Teaspoons") == (Decimal("5"), "ml")
+
+
+def test_density_matches_whole_words() -> None:
+    assert density("salt") == Decimal("1.2")
+    assert density("Sea Salt") == Decimal("1.2")
+    assert density("olive oil") == Decimal("0.92")
+    assert density("sour cream") == Decimal("1.0")
+    assert density("unknown thing") == Decimal(1)
 
 
 def test_full_deduction(client: TestClient, db_session: Session) -> None:
@@ -218,3 +228,57 @@ def test_item_expiring_today_is_still_used(client: TestClient, db_session: Sessi
     body = made(client, headers, recipe).json()
     assert body["skipped"] == []
     assert body["pantry"] == []
+
+
+def test_spoons_taken_from_grams_and_millilitres(client: TestClient, db_session: Session) -> None:
+    # The bug from the demo: the recipe says 0.5 tsp salt, the pantry has salt in grams
+    headers = auth_headers(client, "ana@example.com")
+    salt = create_ingredient(client, headers, "Made salt")
+    oil = create_ingredient(client, headers, "Made olive oil")
+    flour = create_ingredient(client, headers, "Made flour")
+    salt_item = add(client, headers, salt, "500", "g", 300)
+    oil_item = add(client, headers, oil, "1", "l", 100)
+    flour_item = add(client, headers, flour, "1", "kg", 60)
+    recipe = make_recipe(
+        db_session, [(salt, "0.5", "tsp"), (oil, "2", "tbsp"), (flour, "1", "cup")]
+    )
+
+    body = made(client, headers, recipe).json()
+    assert body["skipped"] == []
+    # Reported in the recipe's own units
+    assert {(d["ingredient"], float(d["quantity"]), d["unit"]) for d in body["deducted"]} == {
+        ("made salt", 0.5, "tsp"),
+        ("made olive oil", 2, "tbsp"),
+        ("made flour", 1, "cup"),
+    }
+    # 0.5 tsp = 2.5 ml * 1.2 g/ml = 3 g salt; 2 tbsp = 30 ml oil; 1 cup = 240 ml * 0.53 = 127.2 g flour
+    assert pantry(client, headers) == {
+        salt_item: (497.0, "g"),
+        oil_item: (0.97, "l"),
+        flour_item: (872.8, "g"),
+    }
+
+
+def test_grams_taken_from_millilitres(client: TestClient, db_session: Session) -> None:
+    headers = auth_headers(client, "ana@example.com")
+    honey = create_ingredient(client, headers, "Made honey")
+    item = add(client, headers, honey, "100", "ml", 30)
+    recipe = make_recipe(db_session, [(honey, "142", "g")])  # 142 g / 1.42 g/ml = 100 ml
+
+    body = made(client, headers, recipe).json()
+    assert body["skipped"] == []
+    assert [(float(d["quantity"]), d["unit"]) for d in body["deducted"]] == [(142, "g")]
+    assert item not in pantry(client, headers)
+
+
+def test_not_enough_reported_in_recipe_unit(client: TestClient, db_session: Session) -> None:
+    headers = auth_headers(client, "ana@example.com")
+    salt = create_ingredient(client, headers, "Made salt")
+    add(client, headers, salt, "3", "g", 30)  # = 0.5 tsp
+    recipe = make_recipe(db_session, [(salt, "2", "tsp")])
+
+    body = made(client, headers, recipe).json()
+    assert [(float(d["quantity"]), d["unit"]) for d in body["deducted"]] == [(0.5, "tsp")]
+    assert [(s["reason"], float(s["short"]), s["unit"]) for s in body["skipped"]] == [
+        ("not_enough", 1.5, "tsp")
+    ]

@@ -5,9 +5,9 @@ import { markMade } from '../api/history';
 const round = (n) => Math.round(Number(n) * 100) / 100;
 
 const SKIP_TEXT = {
-    missing: 'not in your pantry',
-    not_enough: 'not enough',
-    unit_mismatch: 'different unit in your pantry, not changed',
+    missing: 'missing from your pantry',
+    not_enough: 'not enough in your pantry',
+    unit_mismatch: "in your pantry in a unit that can't be converted (e.g. pcs), not removed",
     expired: 'only expired in your pantry, not used',
 };
 
@@ -112,7 +112,7 @@ export default function MadeDialog({ recipe, onClose, onDone }) {
 
                         {preview.skipped.length > 0 && (
                             <section>
-                                <h3 className="font-label-md text-on-surface mb-2">Not in your pantry / not enough</h3>
+                                <h3 className="font-label-md text-on-surface mb-2">Not removed from your pantry</h3>
                                 <ul className="flex flex-col gap-1">
                                     {preview.skipped.map((s) => (
                                         <li key={`${s.ingredient_id}-${s.reason}`} className="flex justify-between gap-3 px-3 py-2 rounded-lg bg-error-container text-on-error-container text-body-sm">
@@ -124,7 +124,7 @@ export default function MadeDialog({ recipe, onClose, onDone }) {
                             </section>
                         )}
                         <p className="text-label-sm text-on-surface-variant">
-                            Ingredients expiring soonest are used first, expired ones are never used. The recipe is also added to your cooking history.
+                            Ingredients expiring soonest are used first, expired ones are never used. Spoons and cups are converted to grams or millilitres. The recipe is also added to your cooking history.
                         </p>
                     </div>
                 )}
