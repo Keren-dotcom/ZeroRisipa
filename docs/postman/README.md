@@ -1,6 +1,6 @@
 # Postman collection – ZeroRisipa API
 
-Integration tests for the first deliverable: health, authentication, ingredients, pantry and recipes (plus favorites, cooking history, Made and diet filters).
+Integration tests for the first deliverable: health, authentication, ingredients, pantry and recipes (plus favorites, cooking history, Made and diet filters on the recipe list and current recipes).
 
 ## Import into Postman
 
@@ -16,6 +16,7 @@ Integration tests for the first deliverable: health, authentication, ingredients
 - **A single request:** run **Auth → Login** first. The token is saved automatically in the `token` variable, and protected requests use it on their own.
 
 You can run the collection any number of times: each run creates a new user (`student_<timestamp>@example.com`) and a new ingredient, so it never clashes with existing data. If the database has no recipes (the seed wasn't run), the **Recipe detail** request is skipped.
+The current-recipes diet test pins a vegan recipe for the request, then unpins it.
 
 ## From the command line (optional)
 
