@@ -1,10 +1,12 @@
 ﻿from datetime import date
 from decimal import Decimal
 import logging
+import time
+import itertools
 
 from fastapi import HTTPException, status
 from google import genai
-from google.genai import types
+from google.genai import types, errors
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -22,6 +24,8 @@ from app.services.diet import (
 )
 
 logger = logging.getLogger(__name__)
+TOTAL_BUDGET_SECONDS = 90          # după atât timp renunțăm, indiferent de modele
+NON_RETRYABLE_CODES = {400, 401, 403}
 
 
 # --- Scheme Pydantic pentru Structured Output de la Gemini ---
@@ -239,8 +243,14 @@ Task:
 
     parsed: GeneratedRecipesListSchema | None = None
     last_error: Exception | None = None
+    dead_models: set[str] = set()  # modele care nu există (404): nu le mai încercăm
+    deadline = time.monotonic() + TOTAL_BUDGET_SECONDS
 
-    for model_name in FALLBACK_MODELS:
+    for model_name in itertools.cycle(FALLBACK_MODELS):  # parcurge lista la nesfârșit
+        if time.monotonic() >= deadline or len(dead_models) == len(FALLBACK_MODELS):
+            break
+        if model_name in dead_models:
+            continue
         try:
             logger.info("Trying Gemini model: %s", model_name)
             response = client.models.generate_content(
@@ -255,17 +265,22 @@ Task:
             parsed = GeneratedRecipesListSchema.model_validate_json(response.text)
             logger.info("Successfully generated recipes using model: %s", model_name)
             break
-        except Exception as e:
+        except errors.APIError as e:
             last_error = e
-            logger.warning("Model %s failed (%s), trying next fallback...", model_name, e)
-            continue
+            if e.code == 404:
+                dead_models.add(model_name)
+            elif e.code in NON_RETRYABLE_CODES:
+                logger.error("Gemini error %s will not go away by retrying: %s", e.code, e)
+                break
+            logger.warning("Model %s failed (%s), trying next...", model_name, e)
+        except Exception as e:  # JSON invalid, timeout etc.
+            last_error = e
+            logger.warning("Model %s failed (%s), trying next...", model_name, e)
+        time.sleep(1)  # pauză scurtă între încercări
 
-    if parsed is None:
-        logger.error("All Gemini fallback models failed.")
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Could not generate recipes with AI after trying all models: {str(last_error)}",
-        )
+        if parsed is not None or time.monotonic() >= deadline:
+            break
+        time.sleep(2)  # pauză scurtă; modelele aglomerate își revin de multe ori în câteva secunde
 
     # 2. Salvăm rețetele generate în PostgreSQL ca rânduri în `recipes` și `recipe_ingredients`
     created_recipes: list[Recipe] = []
