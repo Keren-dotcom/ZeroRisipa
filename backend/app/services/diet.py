@@ -20,7 +20,7 @@ from app.models import Ingredient, Recipe, RecipeIngredient
 class Diet(str, Enum):
     vegetarian = "vegetarian"
     vegan = "vegan"  # also what Orthodox fasting ("de post") allows, so there is no separate filter
-    fasting_fish = "fasting_fish"  # "dezlegare la pește": vegan, but fish is allowed
+    fasting_fish = "fasting_fish"  # "dezlegare la pește": plants plus fish; must contain fish
     lactose_free = "lactose_free"  # no dairy at all
     gluten_free = "gluten_free"
 
@@ -74,6 +74,12 @@ EXCLUDED_CATEGORIES: dict[Diet, frozenset[str]] = {
     Diet.gluten_free: frozenset({"grains", "condiments"}),
 }
 
+# Diet -> groups of which the recipe needs at least one ingredient. "Fasting with fish"
+# is for fish days, so a recipe without fish is only vegan, not fasting_fish.
+REQUIRED_GROUPS: dict[Diet, frozenset[str]] = {
+    Diet.fasting_fish: frozenset({FISH}),
+}
+
 # Diet -> the ingredient categories it allows
 ALLOWED_CATEGORIES: dict[Diet, frozenset[str]] = {
     diet: frozenset(
@@ -84,11 +90,17 @@ ALLOWED_CATEGORIES: dict[Diet, frozenset[str]] = {
     for diet, groups in ALLOWED_GROUPS.items()
 }
 
+# Diet -> the ingredient categories of which the recipe needs at least one
+REQUIRED_CATEGORIES: dict[Diet, frozenset[str]] = {
+    diet: frozenset(c for c, g in CATEGORY_TO_GROUP.items() if g in groups)
+    for diet, groups in REQUIRED_GROUPS.items()
+}
+
 # Plain-language rules, used in the Gemini prompt
 DIET_RULES: dict[Diet, str] = {
     Diet.vegetarian: "vegetarian: no meat, no fish or seafood",
     Diet.vegan: "vegan: no meat, fish, seafood, dairy, eggs or honey",
-    Diet.fasting_fish: "fasting with fish allowed: no meat, dairy, eggs or honey; fish and seafood are allowed",
+    Diet.fasting_fish: "fasting with fish: no meat, dairy, eggs or honey; every recipe must contain fish or seafood",
     Diet.lactose_free: "lactose-free: no dairy at all (milk, butter, cheese, cream, yogurt)",
     Diet.gluten_free: (
         "gluten-free: no wheat, rye, barley or oats, nothing made from them (flour, bread, pasta, "
@@ -122,7 +134,12 @@ def tags_for_categories(categories: Iterable[str | None]) -> list[str]:
     cleaned = [_clean(c) for c in categories]
     if not cleaned or any(diet_group(c) is None for c in cleaned):
         return []
-    return [d.value for d in Diet if all(c in ALLOWED_CATEGORIES[d] for c in cleaned)]
+    return [
+        d.value
+        for d in Diet
+        if all(c in ALLOWED_CATEGORIES[d] for c in cleaned)
+        and (d not in REQUIRED_CATEGORIES or any(c in REQUIRED_CATEGORIES[d] for c in cleaned))
+    ]
 
 
 def recipe_diet_tags(recipe: Recipe) -> list[str]:
@@ -132,8 +149,9 @@ def recipe_diet_tags(recipe: Recipe) -> list[str]:
 def matches_diets(diets: Iterable[Diet]) -> ColumnElement[bool]:
     """SQL condition: the recipe fits ALL the given diets.
 
-    A recipe fits a diet if it has at least one ingredient and none of its ingredients
-    has a category outside the diet's allowed categories (missing category = not allowed).
+    A recipe fits a diet if it has at least one ingredient, none of its ingredients
+    has a category outside the diet's allowed categories (missing category = not allowed)
+    and, for diets in REQUIRED_CATEGORIES (fasting_fish), one ingredient is in them.
     """
     conditions: list[ColumnElement[bool]] = []
     for diet in set(diets):
@@ -149,6 +167,16 @@ def matches_diets(diets: Iterable[Diet]) -> ColumnElement[bool]:
             )
         )
         conditions.append(not_(exists(not_allowed)))
+        if diet in REQUIRED_CATEGORIES:
+            required = (
+                select(RecipeIngredient.recipe_id)
+                .join(Ingredient, Ingredient.id == RecipeIngredient.ingredient_id)
+                .where(
+                    RecipeIngredient.recipe_id == Recipe.id,
+                    func.lower(func.trim(Ingredient.category)).in_(sorted(REQUIRED_CATEGORIES[diet])),
+                )
+            )
+            conditions.append(exists(required))
     if not conditions:
         return and_(True)
     has_ingredients = exists(

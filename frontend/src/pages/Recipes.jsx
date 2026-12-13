@@ -181,7 +181,7 @@ export default function Recipes() {
                                         {recipe.title ?? recipe.name}
                                     </h3>
                                     <p className="text-body-sm text-on-surface-variant">{recipe.description}</p>
-                                    <DietBadges tags={recipe.diet_tags} alwaysShow={diets} className="mt-space-sm" />
+                                    <DietBadges tags={recipe.diet_tags} className="mt-space-sm" />
                                     {totalTime(recipe) > 0 && (
                                         <p className="text-label-sm text-primary mt-space-sm">
                                             {totalTime(recipe)} min total
