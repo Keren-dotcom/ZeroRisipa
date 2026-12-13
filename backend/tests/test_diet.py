@@ -246,3 +246,7 @@ def test_gemini_without_diet_keeps_everything(db_session: Session, fake_gemini) 
     assert sorted(r.name for r in created) == ["GD2 creamy zucchini", "GD2 odd one"]
     assert "gd cream" in fake.prompts[0]
     assert "DIET" not in fake.prompts[0]
+
+    db_session.expire_all()
+    unknown_recipe = db_session.scalar(select(Recipe).where(Recipe.name == "GD2 odd one"))
+    assert unknown_recipe.diet_tags == []
