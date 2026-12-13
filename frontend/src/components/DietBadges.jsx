@@ -8,9 +8,15 @@ const IMPLIED_BY = {
     lactose_free: ['vegan', 'fasting_fish'],
 };
 
-// Small badges, e.g. "Vegan · Fasting", from a recipe's diet_tags
-export default function DietBadges({ tags = [], className = '' }) {
-    const shown = DIETS.filter((d) => tags.includes(d.value) && !(IMPLIED_BY[d.value] ?? []).some((t) => tags.includes(t)));
+// Small badges, e.g. "Vegan · Fasting", from a recipe's diet_tags.
+// `alwaysShow`: tags shown even when implied, e.g. the selected filters, so a vegan recipe
+// found with the "Fasting with fish" filter also shows the "Fasting with fish" badge.
+export default function DietBadges({ tags = [], alwaysShow = [], className = '' }) {
+    const shown = DIETS.filter(
+        (d) =>
+            tags.includes(d.value) &&
+            (alwaysShow.includes(d.value) || !(IMPLIED_BY[d.value] ?? []).some((t) => tags.includes(t))),
+    );
     if (shown.length === 0) return null;
     return (
         <div className={`flex flex-wrap gap-1 ${className}`}>

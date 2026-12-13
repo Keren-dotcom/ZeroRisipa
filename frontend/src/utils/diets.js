@@ -4,7 +4,7 @@
 export const DIETS = [
     { value: 'vegetarian', label: 'Vegetarian', icon: 'egg_alt', hint: 'No meat or fish' },
     { value: 'vegan', label: 'Vegan', icon: 'eco', hint: 'Only plants. Also fine for Orthodox fasting ("de post")' },
-    { value: 'fasting_fish', label: 'Fasting with fish', icon: 'set_meal', hint: 'Vegan, but fish is allowed ("dezlegare la pește")' },
+    { value: 'fasting_fish', label: 'Fasting with fish', icon: 'set_meal', hint: 'Vegan, but fish is allowed ("dezlegare la pește"). Vegan recipes are included too' },
     { value: 'lactose_free', label: 'Lactose-free', icon: 'no_drinks', hint: 'No milk, butter, cheese, cream or yogurt' },
     { value: 'gluten_free', label: 'Gluten-free', icon: 'grain', hint: 'No wheat, rye, barley or oats (flour, bread, pasta)' },
 ];
