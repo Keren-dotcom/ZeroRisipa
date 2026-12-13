@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "ZeroRisipa API",
-    "description": "Integration tests for the first deliverable: auth, pantry, ingredients, recipes.\nRun the folders in order (Collection Runner): Login saves the token automatically.",
+    "description": "Integration checks for auth, pantry, ingredients, recipes, and saved custom filters.\nRun the folders in order (Collection Runner): Login saves the token automatically. Recipe generation with a saved filter is opt-in via the runGenerateWithFilter collection variable.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -54,6 +54,14 @@
     {
       "key": "historyEntryId",
       "value": ""
+    },
+    {
+      "key": "customFilterId",
+      "value": ""
+    },
+    {
+      "key": "runGenerateWithFilter",
+      "value": "false"
     }
   ],
   "item": [
@@ -842,6 +850,277 @@
               "path": [
                 "pantry",
                 "{{pantryItemId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Custom filters",
+      "item": [
+        {
+          "name": "List custom filters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Filters are returned as a list\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/filters",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "filters"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create custom filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+                  "const filter = pm.response.json();",
+                  "pm.test(\"Filter fields\", () => {",
+                  "    pm.expect(filter.name).to.eql(\"No dairy\");",
+                  "    pm.expect(filter.excluded_categories).to.eql([\"dairy\"]);",
+                  "    pm.expect(filter.excluded_ingredient_ids).to.eql([]);",
+                  "});",
+                  "pm.collectionVariables.set(\"customFilterId\", filter.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"No dairy\",\n  \"excluded_categories\": [\"dairy\"],\n  \"excluded_ingredient_ids\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/filters",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "filters"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update custom filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Filter was updated\", () => pm.expect(pm.response.json().name).to.eql(\"No dairy updated\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"No dairy updated\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/filters/{{customFilterId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "filters",
+                "{{customFilterId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "List recipes with custom filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const recipes = pm.response.json().items;",
+                  "pm.test(\"Dairy recipes are excluded\", () => pm.expect(recipes.map((r) => r.name)).not.to.include(\"Pancakes\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/recipes?filter_id={{customFilterId}}&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes"
+              ],
+              "query": [
+                {
+                  "key": "filter_id",
+                  "value": "{{customFilterId}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Current recipes with custom filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Current recipes response shape\", () => pm.expect(body.items).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/recipes/current?filter_id={{customFilterId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes",
+                "current"
+              ],
+              "query": [
+                {
+                  "key": "filter_id",
+                  "value": "{{customFilterId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Generate recipes with custom filter (opt-in)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"runGenerateWithFilter\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Generated recipe response shape\", () => pm.expect(pm.response.json().items).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/recipes/generate?filter_id={{customFilterId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "recipes",
+                "generate"
+              ],
+              "query": [
+                {
+                  "key": "filter_id",
+                  "value": "{{customFilterId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete custom filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/filters/{{customFilterId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "filters",
+                "{{customFilterId}}"
               ]
             }
           }
