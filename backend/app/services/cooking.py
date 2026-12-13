@@ -4,9 +4,13 @@ Rules:
 * Pantry items that expire first are used first (FEFO: first expired, first out).
 * Expired items (expiry_date before today) are never used; if they are all the user has,
   the ingredient is reported as "expired".
-* kg <-> g and l <-> ml are converted before subtracting. Other units must match exactly.
+* Units are converted before subtracting (app/services/units.py): kg <-> g, l <-> ml,
+  tsp/tbsp/cup -> ml, and grams <-> millilitres with a per-ingredient density
+  (so "0.5 tsp salt" can be taken from "500 g salt"). Counted units (pcs, clove, slice...)
+  only match themselves.
 * Items that reach 0 are deleted (the table has a `quantity > 0` check).
 * Missing ingredients, not enough quantity and unit mismatches are reported, never raised.
+* Quantities in the summary are in the recipe's own unit (e.g. "0.5 tsp").
 * Only the given user's pantry is read or changed.
 """
 
@@ -19,29 +23,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import CookedRecipe, PantryItem, Recipe
+from app.services.units import conversion_factor, to_base, unit_factor
 
 CENT = Decimal("0.01")
 
-# unit -> (base unit, factor to the base unit)
-_CONVERSIONS: dict[str, tuple[str, Decimal]] = {
-    "g": ("g", Decimal(1)),
-    "kg": ("g", Decimal(1000)),
-    "ml": ("ml", Decimal(1)),
-    "l": ("ml", Decimal(1000)),
-}
-
 SkipReason = Literal["missing", "not_enough", "unit_mismatch", "expired"]
-
-
-def normalize_unit(unit: str) -> str:
-    return unit.strip().lower()
-
-
-def to_base(quantity: Decimal, unit: str) -> tuple[Decimal, str]:
-    """300 g -> (300, "g"); 1.5 kg -> (1500, "g"); 2 pcs -> (2, "pcs")."""
-    unit = normalize_unit(unit)
-    base, factor = _CONVERSIONS.get(unit, (unit, Decimal(1)))
-    return quantity * factor, base
 
 
 def _round(value: Decimal) -> Decimal:
@@ -75,7 +61,7 @@ class CookResult:
 def _new_quantity(item: PantryItem, remaining_base: Decimal) -> tuple[Decimal, str]:
     """Express what is left in the item's own unit. If that needs more than 2 decimals
     (e.g. 1 kg - 5 g = 0.995 kg), switch the item to the base unit (995 g)."""
-    factor, base_unit = to_base(Decimal(1), item.unit)
+    factor, base_unit = unit_factor(item.unit)
     in_own_unit = remaining_base / factor
     if in_own_unit == _round(in_own_unit):
         return _round(in_own_unit), item.unit
@@ -115,30 +101,46 @@ def cook_recipe(
     result = CookResult()
     for link in recipe.ingredients:
         name = link.ingredient.name
-        need, unit = to_base(link.quantity * scale, link.unit)
-        need = _round(need)
+        recipe_factor, base = unit_factor(link.unit)
+        need = link.quantity * scale * recipe_factor  # in `base` (g, ml or the counted unit)
+
+        def in_recipe_unit(amount: Decimal, recipe_factor: Decimal = recipe_factor) -> Decimal:
+            return _round(amount / recipe_factor)
+
         owned = [item for item in items if item.ingredient_id == link.ingredient_id]
         if not owned:
             reason = "expired" if link.ingredient_id in expired_ids else "missing"
-            result.skipped.append(Skipped(link.ingredient_id, name, reason, need, unit))
+            result.skipped.append(
+                Skipped(link.ingredient_id, name, reason, in_recipe_unit(need), link.unit)
+            )
             continue
-        comparable = [item for item in owned if to_base(Decimal(1), item.unit)[1] == unit]
+        # (item, how many `base` units one unit of the item's base is)
+        comparable = [
+            (item, factor)
+            for item in owned
+            if (factor := conversion_factor(unit_factor(item.unit)[1], base, name)) is not None
+        ]
         if not comparable:
-            result.skipped.append(Skipped(link.ingredient_id, name, "unit_mismatch", need, unit))
+            result.skipped.append(
+                Skipped(link.ingredient_id, name, "unit_mismatch", in_recipe_unit(need), link.unit)
+            )
             continue
 
         taken = Decimal(0)
-        for item in comparable:  # already sorted: soonest expiry first
+        for item, factor in comparable:  # already sorted: soonest expiry first
             if taken >= need:
                 break
-            take = min(left[item.id], need - taken)
-            left[item.id] -= take
+            take = min(left[item.id] * factor, need - taken)
+            left[item.id] -= take / factor
             taken += take
         if taken > 0:
-            result.deducted.append(Deducted(link.ingredient_id, name, _round(taken), unit))
-        if taken < need:
+            result.deducted.append(
+                Deducted(link.ingredient_id, name, in_recipe_unit(taken), link.unit)
+            )
+        # Ignore differences that disappear when rounded to 2 decimals
+        if in_recipe_unit(need - taken) > 0:
             result.skipped.append(
-                Skipped(link.ingredient_id, name, "not_enough", _round(need - taken), unit)
+                Skipped(link.ingredient_id, name, "not_enough", in_recipe_unit(need - taken), link.unit)
             )
 
     if dry_run:

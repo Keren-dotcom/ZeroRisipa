@@ -6,6 +6,7 @@ import DietBadges from '../components/DietBadges';
 import FavoriteButton from '../components/FavoriteButton';
 import MadeDialog from '../components/MadeDialog';
 import NavBar from './NavBar';
+import { convert } from '../utils/units';
 
 // ---------- load + normalize the recipe from the database ----------
 
@@ -57,14 +58,6 @@ const normalizeRecipe = (raw) => {
 
 // ---------- compare with the pantry ----------
 
-// kg/g and l/ml can be compared (same rule as the backend's "Made"); other units only with themselves
-const toBase = (quantity, rawUnit) => {
-    const unit = String(rawUnit ?? '').trim().toLowerCase();
-    if (unit === 'kg') return { quantity: quantity * 1000, unit: 'g' };
-    if (unit === 'l') return { quantity: quantity * 1000, unit: 'ml' };
-    return { quantity, unit };
-};
-
 const round = (n) => Math.round(n * 100) / 100;
 
 // Expired = the expiry date is before today (an item expiring today can still be used)
@@ -74,7 +67,9 @@ const todayISO = () => {
 };
 const isExpired = (item) => Boolean(item.expiry_date) && item.expiry_date < todayISO();
 
-// Returns { status: 'ok' | 'partial' | 'missing' | 'expired', short?, unit? }
+// Same rules as the backend's "Made" (see utils/units.js), so both screens agree.
+// Returns { status: 'ok' | 'partial' | 'missing' | 'expired' | 'unit', short?, unit?, pantryUnits? }
+// `short` is in the recipe's own unit.
 function checkIngredient(need, pantryItems) {
     const sameIngredient = pantryItems.filter((item) => {
         const itemId = item.ingredient?.id ?? item.ingredient_id;
@@ -88,19 +83,27 @@ function checkIngredient(need, pantryItems) {
         return { status, short: need.quantity, unit: need.unit };
     }
 
-    const target = toBase(need.quantity, need.unit);
-    // The same ingredient can be in the pantry several times (different expiry dates)
-    const comparable = owned
-        .map((item) => toBase(Number(item.quantity), item.unit))
-        .filter((q) => q.unit === target.unit);
+    // The same ingredient can be in the pantry several times (different expiry dates),
+    // possibly in different units: convert each one to the recipe's unit
+    const converted = owned
+        .map((item) => convert(Number(item.quantity), item.unit, need.unit, need.name))
+        .filter((q) => q != null);
 
-    if (comparable.length === 0) return { status: 'ok' }; // different units: having it is enough
-    const have = comparable.reduce((sum, q) => sum + q.quantity, 0);
-    if (have >= target.quantity) return { status: 'ok' };
-    return { status: 'partial', short: target.quantity - have, unit: target.unit };
+    if (converted.length === 0) {
+        return { status: 'unit', pantryUnits: [...new Set(owned.map((item) => item.unit))].join(', ') };
+    }
+    const have = converted.reduce((sum, q) => sum + q, 0);
+    if (round(have) >= round(need.quantity)) return { status: 'ok' };
+    return { status: 'partial', short: need.quantity - have, unit: need.unit };
 }
 
-const STATUS_LABEL = { ok: 'In your pantry', partial: 'Not enough', missing: 'Missing', expired: 'Expired' };
+const STATUS_LABEL = {
+    ok: 'In your pantry',
+    partial: 'Not enough',
+    missing: 'Missing',
+    expired: 'Expired',
+    unit: 'Different unit',
+};
 
 // ---------- page ----------
 
@@ -246,11 +249,13 @@ export default function RecipeDetail() {
                                     <p className="text-on-surface-variant">You have everything you need for this recipe.</p>
                                 ) : (
                                     <ul className="flex flex-col gap-space-sm">
-                                        {missing.map(({ ing, status, short, unit }) => (
+                                        {missing.map(({ ing, status, short, unit, pantryUnits }) => (
                                             <li key={ing.ingredient_id ?? ing.name} className="flex justify-between items-center px-3 py-2 rounded-lg bg-error-container text-on-error-container text-body-sm">
                                                 <span>{ing.name}</span>
                                                 <span className="text-label-sm font-semibold">
-                                                    {status === 'partial'
+                                                    {status === 'unit'
+                                                        ? `Your pantry has it in ${pantryUnits}, can't compare with ${ing.unit}`
+                                                        : status === 'partial'
                                                         ? `Need ${round(short)} ${unit} more`
                                                         : status === 'expired'
                                                             ? `Expired, need ${round(short)} ${unit} fresh`
