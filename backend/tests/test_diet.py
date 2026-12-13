@@ -16,8 +16,7 @@ from app.services import gemini_recipes
 from app.services.diet import Diet, diet_group, tags_for_categories
 from tests.test_pantry import auth_headers
 
-ALL_TAGS = ["vegetarian", "vegan", "fasting_fish", "lactose_free", "gluten_free"]
-NO_GLUTEN_TAG = ALL_TAGS[:-1]
+NO_FISH_TAG = ["vegetarian", "vegan", "lactose_free", "gluten_free"]  # vegan: fasting_fish needs fish
 
 
 # ---------- tag computation ----------
@@ -26,9 +25,9 @@ NO_GLUTEN_TAG = ALL_TAGS[:-1]
 @pytest.mark.parametrize(
     ("categories", "expected"),
     [
-        (["vegetables", "gluten-free grains", "oils"], ALL_TAGS),  # only plants, no gluten: every diet
-        (["vegetables", "grains", "oils"], NO_GLUTEN_TAG),  # wheat, oats...
-        (["vegetables", "condiments"], NO_GLUTEN_TAG),  # e.g. soy sauce may contain wheat
+        (["vegetables", "gluten-free grains", "oils"], NO_FISH_TAG),  # only plants, no gluten; no fish
+        (["vegetables", "grains", "oils"], ["vegetarian", "vegan", "lactose_free"]),  # wheat, oats...
+        (["vegetables", "condiments"], ["vegetarian", "vegan", "lactose_free"]),  # soy sauce may contain wheat
         (["vegetables", "dairy"], ["vegetarian", "gluten_free"]),
         (["vegetables", "eggs"], ["vegetarian", "lactose_free", "gluten_free"]),
         (["fruit", "honey"], ["vegetarian", "lactose_free", "gluten_free"]),  # honey: not vegan
@@ -61,7 +60,7 @@ def _tags_by_name(items: list[dict]) -> dict[str, list[str]]:
 def test_seed_recipes_get_tags(client: TestClient, db_session: Session) -> None:
     seed.run(db_session)
     tags = _tags_by_name(client.get("/recipes", params={"limit": 100}).json()["items"])
-    assert tags["Bean stew"] == ALL_TAGS
+    assert tags["Bean stew"] == NO_FISH_TAG
     assert tags["Tuna pasta salad"] == ["fasting_fish", "lactose_free"]
     assert tags["Baked apples with honey"] == ["vegetarian", "lactose_free"]  # oats: not gluten-free
     assert tags["Pancakes"] == ["vegetarian"]
@@ -69,7 +68,7 @@ def test_seed_recipes_get_tags(client: TestClient, db_session: Session) -> None:
     assert tags["Greek salad"] == ["vegetarian", "gluten_free"]
 
     detail = client.get(f"/recipes/{db_session.scalar(select(Recipe.id).where(Recipe.name == 'Bean stew'))}")
-    assert detail.json()["diet_tags"] == ALL_TAGS
+    assert detail.json()["diet_tags"] == NO_FISH_TAG
 
 
 def test_list_filtered_by_diet(client: TestClient, db_session: Session) -> None:
@@ -81,14 +80,19 @@ def test_list_filtered_by_diet(client: TestClient, db_session: Session) -> None:
     assert "Bean stew" in _tags_by_name(vegan["items"])
 
     fish = _tags_by_name(client.get("/recipes", params={"diet": "fasting_fish", "limit": 100}).json()["items"])
-    assert "Tuna pasta salad" in fish and "Bean stew" in fish
+    assert "Tuna pasta salad" in fish and "Bean stew" not in fish  # fasting_fish needs fish
     assert all("fasting_fish" in t for t in fish.values())
+
+    assert not set(fish) & set(_tags_by_name(vegan["items"]))
 
     # Several diets: the recipe must fit all of them
     both = client.get(
-        "/recipes", params=[("diet", "vegetarian"), ("diet", "fasting_fish"), ("limit", "100")]
+        "/recipes", params=[("diet", "vegetarian"), ("diet", "vegan"), ("limit", "100")]
     ).json()["items"]
     assert {r["name"] for r in both} == {r["name"] for r in vegan["items"]}
+    assert client.get(
+        "/recipes", params=[("diet", "vegetarian"), ("diet", "fasting_fish")]
+    ).json()["items"] == []  # vegetarian means no fish
 
     lactose_free = _tags_by_name(client.get("/recipes", params={"diet": "lactose_free", "limit": 100}).json()["items"])
     assert "Chicken breast with rice" in lactose_free and "Pancakes" not in lactose_free
@@ -118,7 +122,7 @@ def test_unknown_custom_ingredient_removes_tags(client: TestClient, db_session: 
     db_session.flush()
 
     tags = _tags_by_name(client.get("/recipes", params={"q": "Diet ", "limit": 100}).json()["items"])
-    assert tags == {"Diet plain": ALL_TAGS, "Diet mystery": []}
+    assert tags == {"Diet plain": NO_FISH_TAG, "Diet mystery": []}
     vegan = client.get("/recipes", params={"q": "Diet ", "diet": "vegan"}).json()["items"]
     assert [r["name"] for r in vegan] == ["Diet plain"]
 
@@ -138,7 +142,7 @@ def test_current_recipes_filtered_by_diet(client: TestClient, db_session: Sessio
     vegan = client.get("/recipes/current", params={"diet": "vegan"}, headers=headers).json()["items"]
     assert [r["name"] for r in vegan] == ["Bean stew"]
     fish = client.get("/recipes/current", params={"diet": "fasting_fish"}, headers=headers).json()["items"]
-    assert {r["name"] for r in fish} == {"Bean stew", "Tuna pasta salad"}
+    assert {r["name"] for r in fish} == {"Tuna pasta salad"}
     assert client.get("/recipes/current", params={"diet": "x"}, headers=headers).status_code == 422
 
 

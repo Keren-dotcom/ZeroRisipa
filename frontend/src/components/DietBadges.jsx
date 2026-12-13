@@ -1,10 +1,10 @@
 import { DIETS, TIME_LIMITS } from '../utils/diets';
 
 // A tag that another tag already implies is not shown, to keep cards short:
-// vegan implies vegetarian, fasting with fish and lactose-free; fasting with fish implies lactose-free.
+// vegan implies vegetarian and lactose-free; fasting with fish implies lactose-free.
+// (Fasting with fish needs fish, so a vegan recipe is never tagged fasting with fish.)
 const IMPLIED_BY = {
     vegetarian: ['vegan'],
-    fasting_fish: ['vegan'],
     lactose_free: ['vegan', 'fasting_fish'],
 };
 
