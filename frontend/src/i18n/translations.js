@@ -431,6 +431,7 @@ const ro = {
     'api.Not authenticated or the token has expired': 'Nu ești autentificat sau sesiunea a expirat',
     'api.The database is not responding': 'Baza de date nu răspunde',
     'api.GEMINI_API_KEY is not configured on the server.': 'GEMINI_API_KEY nu este configurat pe server.',
+    'api.Gemini could not generate recipes right now. Please try again in a minute.': 'Gemini nu a putut genera rețete acum. Încearcă din nou peste un minut.',
 };
 
 export const TRANSLATIONS = { en, ro };
