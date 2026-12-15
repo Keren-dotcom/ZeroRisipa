@@ -296,3 +296,9 @@ def test_gemini_failure_is_a_clear_503(db_session: Session, monkeypatch) -> None
     with pytest.raises(HTTPException) as exc:
         gemini_recipes.generate_zero_waste_recipes(db_session, user)
     assert exc.value.status_code == 503
+
+
+def test_gemini_3_models_think_minimally() -> None:
+    config = gemini_recipes._thinking_config("gemini-3.5-flash")
+    assert config.thinking_level == gemini_recipes.types.ThinkingLevel.MINIMAL
+    assert gemini_recipes._thinking_config("gemini-flash-latest") is None
