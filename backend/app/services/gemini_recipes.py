@@ -215,7 +215,8 @@ def generate_zero_waste_recipes(
     if language != "English":
         # Ingredient names must stay as in the pantry, or the app can't match them
         language_clause += (
-            f" Only the ingredient names stay exactly as written in the pantry list above (do not translate them to {language})."
+            f" Only the ingredient names in the ingredients list stay exactly as written in the pantry list above"
+            f" (do not translate them to {language}); inside the steps, call them by their usual {language} name."
         )
 
     category_clause = (
@@ -234,6 +235,7 @@ Task:
 1. Generate 6 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
 2. Keep the ingredient names simple, lowercase, and matching the pantry names whenever used (e.g., use exact names like '{pantry_items[0].ingredient.name}'), using compatible units (g, ml, pcs, tbsp, tsp) so the frontend can match quantities accurately.
 3. If a recipe needs 1 or 2 common missing ingredients (like salt, olive oil, garlic, or a missing vegetable) to make the dish complete, include them in the ingredients list as well.
+   The ingredients list must be COMPLETE: every food mentioned in the steps (including wraps, flatbread, tortillas, bread, sauces and toppings) must be in the list with a quantity. Never mention in the steps something that is not in the list.
 {language_clause.strip()}{avoid_clause}{diet_clause}{category_clause}{time_clause}
 """
 

@@ -267,6 +267,8 @@ def test_gemini_writes_in_the_chosen_language(db_session: Session, fake_gemini) 
     assert "instructions in Romanian" in prompt
     # Ingredient names stay as in the pantry, so they still match
     assert "do not translate them to Romanian" in prompt
+    # Every food used in the steps must be listed (e.g. the flatbread of a wrap)
+    assert "The ingredients list must be COMPLETE" in prompt
     assert [r.name for r in created] == ["GD supă de dovlecei"]
 
 
