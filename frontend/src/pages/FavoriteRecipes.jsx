@@ -5,10 +5,12 @@ import { getFavorites, setFavorite } from '../api/history';
 import DietBadges from '../components/DietBadges';
 import FavoriteButton from '../components/FavoriteButton';
 import NavBar from './NavBar';
+import useI18n from '../i18n/useI18n';
 
 const totalTime = (recipe) => (Number(recipe.prep_time_minutes) || 0) + (Number(recipe.cook_time_minutes) || 0);
 
 export default function FavoriteRecipes() {
+    const { t } = useI18n();
     const [favorites, setFavorites] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
@@ -18,10 +20,10 @@ export default function FavoriteRecipes() {
         let cancelled = false;
         getFavorites()
             .then((data) => { if (!cancelled) setFavorites(data); })
-            .catch((err) => { if (!cancelled) setError(getErrorMessage(err, 'Failed to load your favorite recipes.')); })
+            .catch((err) => { if (!cancelled) setError(getErrorMessage(err, t('favorites.loadFailed'))); })
             .finally(() => { if (!cancelled) setIsLoading(false); });
         return () => { cancelled = true; };
-    }, []);
+    }, [t]);
 
     const removeFavorite = async (recipeId) => {
         setBusyId(recipeId);
@@ -30,7 +32,7 @@ export default function FavoriteRecipes() {
             setFavorites((prev) => prev.filter((f) => f.recipe.id !== recipeId));
             setError('');
         } catch (err) {
-            setError(getErrorMessage(err, 'Could not remove the recipe from favorites.'));
+            setError(getErrorMessage(err, t('favorites.removeFailed')));
         } finally {
             setBusyId(null);
         }
@@ -42,9 +44,9 @@ export default function FavoriteRecipes() {
 
             <main className="max-w-5xl mx-auto px-gutter-sm md:px-gutter pb-margin">
                 <header className="py-space-xl">
-                    <h1 className="font-headline-xl text-headline-xl text-on-surface mb-space-sm">Favorite Recipes</h1>
+                    <h1 className="font-headline-xl text-headline-xl text-on-surface mb-space-sm">{t('favorites.title')}</h1>
                     <p className="max-w-lg text-on-surface-variant">
-                        The recipes you loved. Tap the heart on any recipe to add it here.
+                        {t('favorites.subtitle')}
                     </p>
                 </header>
 
@@ -52,12 +54,12 @@ export default function FavoriteRecipes() {
                     <div className="p-space-md mb-space-md bg-error-container text-on-error-container rounded-lg font-label-md">{error}</div>
                 )}
 
-                {isLoading && <p className="text-outline">Loading favorites...</p>}
+                {isLoading && <p className="text-outline">{t('favorites.loading')}</p>}
 
                 {!isLoading && favorites.length === 0 && !error && (
                     <div className="flex flex-col justify-center items-center gap-space-sm h-48 bg-surface-container-low rounded-xl border border-dashed border-outline-variant text-on-surface-variant text-center px-space-md">
-                        <span>No favorite recipes yet.</span>
-                        <Link to="/recipes" className="text-primary font-label-md hover:underline">Browse recipes</Link>
+                        <span>{t('favorites.empty')}</span>
+                        <Link to="/recipes" className="text-primary font-label-md hover:underline">{t('favorites.browse')}</Link>
                     </div>
                 )}
 
@@ -73,7 +75,7 @@ export default function FavoriteRecipes() {
                                     <p className="text-body-sm text-on-surface-variant">{recipe.description}</p>
                                     <DietBadges tags={recipe.diet_tags} className="mt-space-sm" />
                                     {totalTime(recipe) > 0 && (
-                                        <p className="text-label-sm text-primary mt-space-sm">{totalTime(recipe)} min total</p>
+                                        <p className="text-label-sm text-primary mt-space-sm">{t('common.minTotal', { minutes: totalTime(recipe) })}</p>
                                     )}
                                 </Link>
                                 <FavoriteButton
