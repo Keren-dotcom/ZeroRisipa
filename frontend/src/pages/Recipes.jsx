@@ -7,11 +7,13 @@ import FavoriteButton from '../components/FavoriteButton';
 import MadeDialog from '../components/MadeDialog';
 import { loadSavedDiets, loadSavedMaxMinutes, saveDiets, saveMaxMinutes } from '../utils/diets';
 import NavBar from './NavBar';
+import useI18n from '../i18n/useI18n';
 
 // The backend expects repeated parameters: ?diet=vegan&diet=gluten_free (not diet[]=...)
 // max_minutes is left out when no time filter is on (axios skips undefined values)
-const filterParams = ({ diets, maxMinutes }) => ({
-    params: { diet: diets, max_minutes: maxMinutes ?? undefined },
+// lang (only for Generate) is the language Gemini writes the new recipes in
+const filterParams = ({ diets, maxMinutes, lang }) => ({
+    params: { diet: diets, max_minutes: maxMinutes ?? undefined, lang },
     paramsSerializer: { indexes: null },
 });
 
@@ -34,6 +36,7 @@ const cookTime = (recipe) =>
 const totalTime = (recipe) => prepTime(recipe) + cookTime(recipe);
 
 export default function Recipes() {
+    const { t, lang } = useI18n();
     const [recipes, setRecipes] = useState([]);
     const [ttlMinutes, setTtlMinutes] = useState(15);
     const [isLoading, setIsLoading] = useState(true);
@@ -58,10 +61,10 @@ export default function Recipes() {
         let cancelled = false;
         requestCurrent({ diets, maxMinutes })
             .then((data) => { if (!cancelled) { applyData(data); setError(''); } })
-            .catch((err) => { if (!cancelled) setError(getErrorMessage(err, 'Failed to load recipes.')); })
+            .catch((err) => { if (!cancelled) setError(getErrorMessage(err, t('recipes.loadFailed'))); })
             .finally(() => { if (!cancelled) setIsLoading(false); });
         return () => { cancelled = true; };
-    }, [diets, maxMinutes]);
+    }, [diets, maxMinutes, t]);
 
     const changeDiets = (next) => {
         saveDiets(next);
@@ -78,10 +81,10 @@ export default function Recipes() {
     const handleGenerate = async () => {
         setIsGenerating(true);
         try {
-            applyData(await requestGenerate({ diets, maxMinutes }));
+            applyData(await requestGenerate({ diets, maxMinutes, lang }));
             setError('');
         } catch (err) {
-            setError(getErrorMessage(err, 'Failed to generate recipes.'));
+            setError(getErrorMessage(err, t('recipes.generateFailed')));
         } finally {
             setIsGenerating(false);
         }
@@ -95,7 +98,7 @@ export default function Recipes() {
             applyData(await requestCurrent({ diets, maxMinutes })); // the server decides the order: pinned first
             setError('');
         } catch (err) {
-            setError(getErrorMessage(err, 'Could not update the pin.'));
+            setError(getErrorMessage(err, t('recipes.pinFailed')));
         } finally {
             setPinningId(null);
         }
@@ -108,7 +111,7 @@ export default function Recipes() {
             setRecipes((prev) => prev.map((r) => (r.id === recipe.id ? { ...r, is_favorite: isFavorite } : r)));
             setError('');
         } catch (err) {
-            setError(getErrorMessage(err, 'Could not update favorites.'));
+            setError(getErrorMessage(err, t('recipes.favoriteFailed')));
         } finally {
             setFavoritingId(null);
         }
@@ -122,9 +125,9 @@ export default function Recipes() {
 
             <main className="max-w-5xl mx-auto px-gutter-sm md:px-gutter pb-margin">
                 <header className="py-space-xl">
-                    <h1 className="font-headline-xl text-headline-xl text-on-surface mb-space-sm">Recipes</h1>
+                    <h1 className="font-headline-xl text-headline-xl text-on-surface mb-space-sm">{t('recipes.title')}</h1>
                     <p className="max-w-lg text-on-surface-variant">
-                        Turn your expiring pantry ingredients into delicious, chef-crafted meals. Zero food wasted, maximum flavor.
+                        {t('recipes.subtitle')}
                     </p>
                 </header>
 
@@ -138,19 +141,19 @@ export default function Recipes() {
                     disabled={isGenerating}
                     className="px-space-xl h-12 bg-primary text-on-primary rounded-full font-label-md hover:bg-primary-container transition-colors disabled:opacity-60"
                 >
-                    {isGenerating ? 'Generating...' : 'Generate recipes'}
+                    {isGenerating ? t('recipes.generating') : t('recipes.generate')}
                 </button>
 
                 {recipes.length > 0 && (
                     <p className="mt-space-sm text-label-sm text-on-surface-variant">
-                        Pin a recipe to keep it at the top. The others disappear {ttlMinutes} minutes after they were generated.
+                        {t('recipes.pinHint', { minutes: ttlMinutes })}
                     </p>
                 )}
 
                 {madeMessage && (
                     <div className="p-space-md mt-space-md bg-primary-container text-on-primary-container rounded-lg font-label-md">
                         {madeMessage}{' '}
-                        <Link to="/pantry" className="underline">See pantry</Link>
+                        <Link to="/pantry" className="underline">{t('recipes.seePantry')}</Link>
                     </div>
                 )}
 
@@ -158,13 +161,13 @@ export default function Recipes() {
                     <div className="p-space-md mt-space-md bg-error-container text-on-error-container rounded-lg font-label-md">{error}</div>
                 )}
 
-                {isLoading && <p className="mt-space-xl text-outline">Loading recipes...</p>}
+                {isLoading && <p className="mt-space-xl text-outline">{t('recipes.loading')}</p>}
 
                 {showEmpty && (
                     <div className="mt-space-xl flex justify-center items-center h-48 bg-surface-container-low rounded-xl border border-dashed border-outline-variant text-on-surface-variant text-center px-space-md">
                         {hasFilters
-                            ? 'No recipes match your filters. Press "Generate recipes" to get some that do, or clear the filters.'
-                            : 'No recipes yet. Press "Generate recipes" to see what you can cook.'}
+                            ? t('recipes.emptyFiltered')
+                            : t('recipes.empty')}
                     </div>
                 )}
 
@@ -184,9 +187,9 @@ export default function Recipes() {
                                     <DietBadges tags={recipe.diet_tags} className="mt-space-sm" />
                                     {totalTime(recipe) > 0 && (
                                         <p className="text-label-sm text-primary mt-space-sm">
-                                            {totalTime(recipe)} min total
+                                            {t('common.minTotal', { minutes: totalTime(recipe) })}
                                             {prepTime(recipe) > 0 && cookTime(recipe) > 0 &&
-                                                ` (prep ${prepTime(recipe)} + cook ${cookTime(recipe)})`}
+                                                t('recipes.prepCook', { prep: prepTime(recipe), cook: cookTime(recipe) })}
                                         </p>
                                     )}
                                 </Link>
@@ -195,11 +198,11 @@ export default function Recipes() {
                                 <button
                                     type="button"
                                     onClick={() => { setMadeMessage(''); setMadeRecipe(recipe); }}
-                                    title="Remove this recipe's ingredients from your pantry"
+                                    title={t('recipes.madeTitle')}
                                     className="absolute bottom-3 right-3 flex items-center gap-1 px-3 h-8 rounded-full border border-primary text-primary text-label-sm font-label-md hover:bg-primary hover:text-on-primary transition-colors"
                                 >
                                     <span className="material-symbols-outlined text-[18px]">skillet</span>
-                                    Made
+                                    {t('recipes.made')}
                                 </button>
                                 <FavoriteButton
                                     isFavorite={Boolean(recipe.is_favorite)}
@@ -212,8 +215,8 @@ export default function Recipes() {
                                     onClick={() => togglePin(recipe)}
                                     disabled={pinningId === recipe.id}
                                     aria-pressed={recipe.is_pinned}
-                                    aria-label={recipe.is_pinned ? 'Unpin recipe' : 'Pin recipe'}
-                                    title={recipe.is_pinned ? 'Unpin recipe' : 'Pin recipe'}
+                                    aria-label={recipe.is_pinned ? t('recipes.unpin') : t('recipes.pin')}
+                                    title={recipe.is_pinned ? t('recipes.unpin') : t('recipes.pin')}
                                     className="absolute top-3 right-3 w-8 h-8 grid place-items-center rounded-full hover:bg-surface-variant transition-colors disabled:opacity-60"
                                 >
                                     <svg
@@ -241,11 +244,11 @@ export default function Recipes() {
                     recipe={{ id: madeRecipe.id, name: madeRecipe.title ?? madeRecipe.name, servings: madeRecipe.servings }}
                     onClose={() => setMadeRecipe(null)}
                     onDone={() => {
-                        setMadeMessage(`Pantry updated for ${madeRecipe.title ?? madeRecipe.name}.`);
+                        setMadeMessage(t('recipes.pantryUpdatedFor', { name: madeRecipe.title ?? madeRecipe.name }));
                         setMadeRecipe(null);
                     }}
                 />
             )}
         </div>
     );
-}
+}

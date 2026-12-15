@@ -3,34 +3,36 @@ import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../api/axiosClient';
 import { deleteHistoryEntry, getCookingHistory } from '../api/history';
 import NavBar from './NavBar';
+import useI18n from '../i18n/useI18n';
 
 const dayKey = (iso) => new Date(iso).toDateString();
 
-// "Today", "Yesterday", or a full date like "Thursday, 3 December 2026"
-const dayLabel = (iso) => {
+// "Today", "Yesterday", or a full date like "Thursday, 3 December 2026" ("joi, 3 decembrie 2026" in Romanian)
+const dayLabel = (iso, t, locale) => {
     const date = new Date(iso);
     const today = new Date();
     const yesterday = new Date();
     yesterday.setDate(today.getDate() - 1);
-    if (date.toDateString() === today.toDateString()) return 'Today';
-    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-    return date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    if (date.toDateString() === today.toDateString()) return t('history.today');
+    if (date.toDateString() === yesterday.toDateString()) return t('history.yesterday');
+    return date.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 };
 
-const timeLabel = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const timeLabel = (iso, locale) => new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 
 // Groups the entries (already newest first) by day, keeping the order
-const groupByDay = (entries) => {
+const groupByDay = (entries, t, locale) => {
     const groups = [];
     for (const entry of entries) {
         const last = groups[groups.length - 1];
         if (last && last.key === dayKey(entry.cooked_at)) last.entries.push(entry);
-        else groups.push({ key: dayKey(entry.cooked_at), label: dayLabel(entry.cooked_at), entries: [entry] });
+        else groups.push({ key: dayKey(entry.cooked_at), label: dayLabel(entry.cooked_at, t, locale), entries: [entry] });
     }
     return groups;
 };
 
 export default function CookingHistory() {
+    const { t, locale } = useI18n();
     const [entries, setEntries] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
@@ -40,10 +42,10 @@ export default function CookingHistory() {
         let cancelled = false;
         getCookingHistory()
             .then((data) => { if (!cancelled) setEntries(data); })
-            .catch((err) => { if (!cancelled) setError(getErrorMessage(err, 'Failed to load your cooking history.')); })
+            .catch((err) => { if (!cancelled) setError(getErrorMessage(err, t('history.loadFailed'))); })
             .finally(() => { if (!cancelled) setIsLoading(false); });
         return () => { cancelled = true; };
-    }, []);
+    }, [t]);
 
     const removeEntry = async (entryId) => {
         setBusyId(entryId);
@@ -52,7 +54,7 @@ export default function CookingHistory() {
             setEntries((prev) => prev.filter((e) => e.id !== entryId));
             setError('');
         } catch (err) {
-            setError(getErrorMessage(err, 'Could not remove this entry.'));
+            setError(getErrorMessage(err, t('history.removeFailed')));
         } finally {
             setBusyId(null);
         }
@@ -66,17 +68,17 @@ export default function CookingHistory() {
 
             <main className="max-w-3xl mx-auto px-gutter-sm md:px-gutter pb-margin">
                 <header className="py-space-xl">
-                    <h1 className="font-headline-xl text-headline-xl text-on-surface mb-space-sm">Cooking History</h1>
+                    <h1 className="font-headline-xl text-headline-xl text-on-surface mb-space-sm">{t('history.title')}</h1>
                     <p className="max-w-lg text-on-surface-variant">
-                        Every meal you cooked with ZeroRisipa. Open a recipe and press "I cooked this" to add it here.
+                        {t('history.subtitle')}
                     </p>
                     {entries.length > 0 && (
                         <div className="flex flex-wrap gap-space-sm mt-space-md">
                             <span className="px-space-md py-1 rounded-full bg-primary text-on-primary text-label-sm">
-                                {entries.length} {entries.length === 1 ? 'meal' : 'meals'} cooked
+                                {t('history.meals', { count: entries.length })}
                             </span>
                             <span className="px-space-md py-1 rounded-full border border-outline-variant text-label-sm">
-                                {distinctRecipes} different {distinctRecipes === 1 ? 'recipe' : 'recipes'}
+                                {t('history.recipes', { count: distinctRecipes })}
                             </span>
                         </div>
                     )}
@@ -86,16 +88,16 @@ export default function CookingHistory() {
                     <div className="p-space-md mb-space-md bg-error-container text-on-error-container rounded-lg font-label-md">{error}</div>
                 )}
 
-                {isLoading && <p className="text-outline">Loading history...</p>}
+                {isLoading && <p className="text-outline">{t('history.loading')}</p>}
 
                 {!isLoading && entries.length === 0 && !error && (
                     <div className="flex flex-col justify-center items-center gap-space-sm h-48 bg-surface-container-low rounded-xl border border-dashed border-outline-variant text-on-surface-variant text-center px-space-md">
-                        <span>You haven't logged any meals yet.</span>
-                        <Link to="/recipes" className="text-primary font-label-md hover:underline">Find something to cook</Link>
+                        <span>{t('history.empty')}</span>
+                        <Link to="/recipes" className="text-primary font-label-md hover:underline">{t('history.findSomething')}</Link>
                     </div>
                 )}
 
-                {groupByDay(entries).map((group) => (
+                {groupByDay(entries, t, locale).map((group) => (
                     <section key={group.key} className="mb-space-lg">
                         <h2 className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wide mb-space-sm">
                             {group.label}
@@ -112,15 +114,15 @@ export default function CookingHistory() {
                                             {entry.recipe.name}
                                         </Link>
                                         <p className="text-label-sm text-on-surface-variant">
-                                            {timeLabel(entry.cooked_at)} · {entry.servings} {entry.servings === 1 ? 'serving' : 'servings'}
+                                            {timeLabel(entry.cooked_at, locale)} · {t('history.servings', { count: entry.servings })}
                                         </p>
                                     </div>
                                     <button
                                         type="button"
                                         onClick={() => removeEntry(entry.id)}
                                         disabled={busyId === entry.id}
-                                        aria-label="Remove from history"
-                                        title="Remove from history"
+                                        aria-label={t('history.remove')}
+                                        title={t('history.remove')}
                                         className="w-8 h-8 grid place-items-center rounded-full text-on-surface-variant hover:bg-surface-variant transition-colors disabled:opacity-60"
                                     >
                                         <span className="material-symbols-outlined text-[20px]">delete</span>

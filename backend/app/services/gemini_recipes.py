@@ -24,7 +24,7 @@ from app.services.diet import (
 )
 
 logger = logging.getLogger(__name__)
-TOTAL_BUDGET_SECONDS = 90          # după atât timp renunțăm, indiferent de modele
+TOTAL_BUDGET_SECONDS = 120         # după atât timp renunțăm, indiferent de modele
 NON_RETRYABLE_CODES = {400, 401, 403}
 
 
@@ -122,8 +122,16 @@ def _fallback_recipes(db: Session, diets: list[Diet], max_minutes: int | None) -
     return list(db.scalars(stmt).all())
 
 
+# Languages the recipes can be written in (the app's language switcher)
+RECIPE_LANGUAGES = {"en": "English", "ro": "Romanian"}
+
+
 def generate_zero_waste_recipes(
-    db: Session, user: User, diets: list[Diet] | None = None, max_minutes: int | None = None
+    db: Session,
+    user: User,
+    diets: list[Diet] | None = None,
+    max_minutes: int | None = None,
+    lang: str = "en",
 ) -> list[Recipe]:
     diets = list(dict.fromkeys(diets or []))  # unique, order kept
     settings = get_settings()
@@ -202,6 +210,14 @@ def generate_zero_waste_recipes(
             f"\n8. TIME (mandatory): every recipe must be ready in at most {max_minutes} minutes in total"
             " (prep_time_minutes + cook_time_minutes). Give honest times."
         )
+    language = RECIPE_LANGUAGES.get(lang, "English")
+    language_clause = f"\n4. Write the recipe name, the description and clear, step-by-step instructions in {language}."
+    if language != "English":
+        # Ingredient names must stay as in the pantry, or the app can't match them
+        language_clause += (
+            f" Only the ingredient names stay exactly as written in the pantry list above (do not translate them to {language})."
+        )
+
     category_clause = (
         "\n7. For every ingredient, give its category, exactly one of: "
         + ", ".join(sorted(CATEGORY_TO_GROUP))
@@ -218,27 +234,25 @@ Task:
 1. Generate 6 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
 2. Keep the ingredient names simple, lowercase, and matching the pantry names whenever used (e.g., use exact names like '{pantry_items[0].ingredient.name}'), using compatible units (g, ml, pcs, tbsp, tsp) so the frontend can match quantities accurately.
 3. If a recipe needs 1 or 2 common missing ingredients (like salt, olive oil, garlic, or a missing vegetable) to make the dish complete, include them in the ingredients list as well.
-4. Write clear, step-by-step instructions in English.{avoid_clause}{diet_clause}{category_clause}{time_clause}
+{language_clause.strip()}{avoid_clause}{diet_clause}{category_clause}{time_clause}
 """
 
+    # Models that exist for this API key (Dec 2026). gemini-2.5-* are retired for new users
+    # and the 3.6/3.7 flash-lite names don't exist (404), so they are left out.
     FALLBACK_MODELS = [
         "gemini-flash-lite-latest",
-        "gemini-2.5-flash-lite",
         "gemini-3.5-flash-lite",
-        "gemini-3.6-flash-lite",
-        "gemini-3.7-flash-lite",
         "gemini-flash-latest",
-        "gemini-2.5-flash",
         "gemini-3.5-flash",
         "gemini-3.6-flash",
         "gemini-3.7-flash",
-        "gemini-3.8-flash",
     ]
 
-    # IMPORTANT: timeout în HttpOptions este în MILISECUNDE (15000 ms = 15 secunde)
+    # IMPORTANT: timeout în HttpOptions este în MILISECUNDE (40000 ms = 40 secunde).
+    # 6 recipes as JSON can take 20-30 s, longer in Romanian: with 15 s every model hit 504 DEADLINE_EXCEEDED.
     client = genai.Client(
         api_key=settings.gemini_api_key,
-        http_options=types.HttpOptions(api_version="v1beta", timeout=15_000),
+        http_options=types.HttpOptions(api_version="v1beta", timeout=40_000),
     )
 
     parsed: GeneratedRecipesListSchema | None = None
@@ -281,6 +295,14 @@ Task:
         if parsed is not None or time.monotonic() >= deadline:
             break
         time.sleep(2)  # pauză scurtă; modelele aglomerate își revin de multe ori în câteva secunde
+
+    # No model answered in time (busy, quota, timeout): a clear 503 instead of a crash
+    if parsed is None:
+        logger.error("No Gemini model could generate recipes. Last error: %s", last_error)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Gemini could not generate recipes right now. Please try again in a minute.",
+        )
 
     # 2. Salvăm rețetele generate în PostgreSQL ca rânduri în `recipes` și `recipe_ingredients`
     created_recipes: list[Recipe] = []

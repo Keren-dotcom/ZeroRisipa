@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import axiosClient, { getErrorMessage } from '../api/axiosClient';
 import NavBar from './NavBar';
+import useI18n from '../i18n/useI18n';
 
 // Units offered in the form (the seed data uses pcs, g, ml, clove, slice)
 const UNITS = ['pcs', 'g', 'kg', 'ml', 'clove', 'slice'];
@@ -28,50 +29,51 @@ const getQuantityStep = (unit) => {
     return 1;
 };
 
-const getExpiryBadge = (days) => {
+const getExpiryBadge = (days, t) => {
     if (days < 0) {
         return {
             classes: 'bg-error-container text-on-error-container',
             icon: 'error',
-            label: days === -1 ? 'Expired yesterday' : `Expired ${Math.abs(days)} days ago`,
+            label: days === -1 ? t('pantry.expiredYesterday') : t('pantry.expiredDaysAgo', { days: Math.abs(days) }),
         };
     }
     if (days === 0) {
         return {
             classes: 'bg-error-container text-on-error-container animate-pulse',
             icon: 'priority_high',
-            label: 'Expires today',
+            label: t('pantry.expiresToday'),
         };
     }
     if (days === 1) {
         return {
             classes: 'bg-error-container text-on-error-container animate-pulse',
             icon: 'priority_high',
-            label: 'Expires tomorrow',
+            label: t('pantry.expiresTomorrow'),
         };
     }
     if (days <= 3) {
         return {
             classes: 'bg-error-container text-on-error-container',
             icon: 'schedule',
-            label: `Expires in ${days} days`,
+            label: t('pantry.expiresInDays', { days }),
         };
     }
     if (days <= 6) {
         return {
             classes: 'bg-surface-container-high text-on-surface-variant',
             icon: 'timer',
-            label: `Expires in ${days} days`,
+            label: t('pantry.expiresInDays', { days }),
         };
     }
     return {
         classes: 'bg-secondary-container text-on-secondary-container',
         icon: 'check_circle',
-        label: `Expires in ${days} days`,
+        label: t('pantry.expiresInDays', { days }),
     };
 };
 
 export default function Pantry() {
+    const { t, unitLabel } = useI18n();
     const [items, setItems] = useState([]);
     const [ingredientsCatalog, setIngredientsCatalog] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -101,13 +103,13 @@ export default function Pantry() {
                 setItems(pantryRes.data);
                 setError('');
             } catch (err) {
-                setError(getErrorMessage(err, 'Failed to load pantry data.'));
+                setError(getErrorMessage(err, t('pantry.loadFailed')));
             } finally {
                 setIsLoading(false);
             }
         };
         fetchData();
-    }, []);
+    }, [t]);
 
     // Live metrics for the Bento widget
     const metrics = useMemo(() => {
@@ -182,7 +184,7 @@ export default function Pantry() {
             setShowAddModal(false);
             setError('');
         } catch (err) {
-            setError(getErrorMessage(err, 'Failed to save item.'));
+            setError(getErrorMessage(err, t('pantry.saveFailed')));
         } finally {
             setIsSaving(false);
         }
@@ -231,18 +233,18 @@ export default function Pantry() {
             setEditingId(null);
             setError('');
         } catch (err) {
-            setError(getErrorMessage(err, 'Failed to update item.'));
+            setError(getErrorMessage(err, t('pantry.updateFailed')));
         }
     };
 
     const handleDelete = async (id) => {
-        if (!window.confirm('Are you sure you want to delete this item?')) return;
+        if (!window.confirm(t('pantry.deleteConfirm'))) return;
         try {
             await axiosClient.delete(`/pantry/${id}`);
             setItems((prev) => prev.filter((item) => item.id !== id));
             if (editingId === id) setEditingId(null);
         } catch (err) {
-            setError(getErrorMessage(err, 'Failed to delete item.'));
+            setError(getErrorMessage(err, t('pantry.deleteFailed')));
         }
     };
 
@@ -261,10 +263,10 @@ export default function Pantry() {
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8 items-stretch">
                         <div className="lg:col-span-8 flex flex-col justify-center">
                             <h1 className="font-display-lg text-display-lg text-on-surface tracking-tight">
-                                My Pantry
+                                {t('pantry.title')}
                             </h1>
                             <p className="font-body-md text-body-md text-on-surface-variant mt-2 max-w-2xl">
-                                Keep track of freshness and minimize spoilage!
+                                {t('pantry.subtitle')}
                             </p>
                         </div>
 
@@ -275,7 +277,7 @@ export default function Pantry() {
                                     <span className="material-symbols-outlined text-[16px]">kitchen</span>
                                 </span>
                                 <span className="font-label-md text-label-md uppercase tracking-wider text-primary font-bold">
-                                    Live Inventory Tracker
+                                    {t('pantry.tracker')}
                                 </span>
                             </div>
 
@@ -285,7 +287,7 @@ export default function Pantry() {
                                         {metrics.total}
                                     </span>
                                     <span className="font-label-sm text-label-sm text-on-surface-variant block mt-0.5">
-                                        Total Items
+                                        {t('pantry.totalItems')}
                                     </span>
                                 </div>
                                 <div className="bg-surface-container-lowest rounded-lg p-3 text-center shadow-sm">
@@ -293,7 +295,7 @@ export default function Pantry() {
                                         {metrics.expiringSoon}
                                     </span>
                                     <span className="font-label-sm text-label-sm text-on-surface-variant block mt-0.5">
-                                        Expiring Soon
+                                        {t('pantry.expiringSoon')}
                                     </span>
                                 </div>
                                 <div className="bg-surface-container-lowest rounded-lg p-3 text-center shadow-sm">
@@ -301,7 +303,7 @@ export default function Pantry() {
                                         {metrics.expired}
                                     </span>
                                     <span className="font-label-sm text-label-sm text-on-surface-variant block mt-0.5">
-                                        Expired
+                                        {t('pantry.expired')}
                                     </span>
                                 </div>
                             </div>
@@ -318,7 +320,7 @@ export default function Pantry() {
                                 type="text"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search ingredients (e.g. cheese, milk, tomato)..."
+                                placeholder={t('pantry.searchPlaceholder')}
                                 className="w-full h-14 pl-14 pr-44 rounded-full bg-surface-container-lowest text-on-surface placeholder:text-outline font-body-md text-body-md shadow-sm transition-all focus:outline-none focus:shadow-md"
                             />
                             <div className="absolute inset-y-0 right-2 flex items-center gap-2">
@@ -329,7 +331,7 @@ export default function Pantry() {
                                         className="h-9 px-3 rounded-full text-on-surface-variant hover:bg-surface-container-high transition-colors font-label-sm text-label-sm flex items-center gap-1"
                                     >
                                         <span className="material-symbols-outlined text-[16px]">close</span>
-                                        Clear
+                                        {t('pantry.clear')}
                                     </button>
                                 )}
                                 <button
@@ -338,7 +340,7 @@ export default function Pantry() {
                                     className="h-10 px-5 rounded-full bg-primary text-on-primary font-label-md text-label-md shadow-sm hover:bg-primary-container transition-all flex items-center gap-1.5"
                                 >
                                     <span className="material-symbols-outlined text-[18px]">add</span>
-                                    <span>Add Item</span>
+                                    <span>{t('pantry.addItem')}</span>
                                 </button>
                             </div>
                         </div>
@@ -346,10 +348,10 @@ export default function Pantry() {
                         {/* Filter Chips */}
                         <div className="flex items-center gap-2 overflow-x-auto pb-1">
                             {[
-                                { id: 'all', label: 'All Stock', count: metrics.total },
-                                { id: 'expiring', label: 'Expiring Urgent (≤ 3d)', icon: 'warning', count: metrics.expiringSoon },
-                                { id: 'expired', label: 'Expired', count: metrics.expired },
-                                { id: 'fresh', label: 'Fresh (> 3d)' },
+                                { id: 'all', label: t('pantry.filterAll'), count: metrics.total },
+                                { id: 'expiring', label: t('pantry.filterExpiring'), icon: 'warning', count: metrics.expiringSoon },
+                                { id: 'expired', label: t('pantry.filterExpired'), count: metrics.expired },
+                                { id: 'fresh', label: t('pantry.filterFresh') },
                             ].map((chip) => {
                                 const isActive = activeFilter === chip.id;
                                 return (
@@ -399,7 +401,7 @@ export default function Pantry() {
                     {/* Loading / Empty / Ingredient List */}
                     {isLoading ? (
                         <div className="py-16 text-center text-outline font-body-md">
-                            Loading pantry items...
+                            {t('pantry.loading')}
                         </div>
                     ) : items.length === 0 ? (
                         <div className="py-16 text-center bg-surface-container-lowest rounded-xl shadow-sm">
@@ -407,17 +409,17 @@ export default function Pantry() {
                                 inventory_2
                             </span>
                             <h3 className="font-headline-md text-headline-md text-on-surface">
-                                Your pantry is empty
+                                {t('pantry.emptyTitle')}
                             </h3>
                             <p className="font-body-md text-body-md text-on-surface-variant mt-1">
-                                Add your first ingredient to start tracking expiry dates.
+                                {t('pantry.emptyText')}
                             </p>
                             <button
                                 type="button"
                                 onClick={() => setShowAddModal(true)}
                                 className="mt-4 px-5 py-2.5 rounded-full bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container transition-all"
                             >
-                                Add First Item
+                                {t('pantry.addFirst')}
                             </button>
                         </div>
                     ) : filteredItems.length === 0 ? (
@@ -426,24 +428,24 @@ export default function Pantry() {
                                 inventory_2
                             </span>
                             <h3 className="font-headline-md text-headline-md text-on-surface">
-                                No pantry items found
+                                {t('pantry.noMatchTitle')}
                             </h3>
                             <p className="font-body-md text-body-md text-on-surface-variant mt-1">
-                                Try tweaking your search or resetting filters to see inventory.
+                                {t('pantry.noMatchText')}
                             </p>
                             <button
                                 type="button"
                                 onClick={resetFilters}
                                 className="mt-4 px-5 py-2.5 rounded-full bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container transition-all"
                             >
-                                Show All Stock
+                                {t('pantry.showAll')}
                             </button>
                         </div>
                     ) : (
                         <div className="space-y-3.5">
                             {filteredItems.map((item) => {
                                 const days = getDaysUntilExpiry(item.expiry_date);
-                                const badge = getExpiryBadge(days);
+                                const badge = getExpiryBadge(days, t);
                                 const isEditing = editingId === item.id;
                                 const step = getQuantityStep(editDraft.unit);
 
@@ -464,7 +466,7 @@ export default function Pantry() {
                                                 <div className="min-w-0">
                                                     {item.ingredient.is_custom && (
                                                         <span className="font-label-sm text-label-sm text-primary uppercase font-bold tracking-wider block">
-                                                            My Ingredient
+                                                            {t('pantry.myIngredient')}
                                                         </span>
                                                     )}
                                                     <h2 className="font-headline-md text-headline-md text-on-surface tracking-tight truncate">
@@ -472,7 +474,7 @@ export default function Pantry() {
                                                     </h2>
                                                     <div className="flex items-center gap-2 mt-1">
                                                         <span className="font-body-md text-body-md text-on-surface-variant font-medium">
-                                                            {Number(item.quantity)} {item.unit}
+                                                            {Number(item.quantity)} {unitLabel(item.unit)}
                                                         </span>
                                                         <span className="text-outline-variant">•</span>
                                                         <span className="font-body-sm text-body-sm text-on-surface-variant">
@@ -497,7 +499,7 @@ export default function Pantry() {
                                                         type="button"
                                                         aria-expanded={isEditing}
                                                         onClick={() => openEditDrawer(item)}
-                                                        title="Edit ingredient"
+                                                        title={t('pantry.edit')}
                                                         className={`w-9 h-9 rounded-full transition-all flex items-center justify-center shadow-sm ${
                                                             isEditing
                                                                 ? 'bg-primary text-on-primary'
@@ -511,7 +513,7 @@ export default function Pantry() {
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDelete(item.id)}
-                                                        title="Delete from pantry"
+                                                        title={t('pantry.delete')}
                                                         className="w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant hover:bg-error-container hover:text-error transition-all flex items-center justify-center shadow-sm"
                                                     >
                                                         <span className="material-symbols-outlined text-[18px]">
@@ -530,7 +532,7 @@ export default function Pantry() {
                                                         {/* Quantity Stepper */}
                                                         <div className="flex flex-col gap-1">
                                                             <label className="font-label-sm text-label-sm text-on-surface-variant uppercase font-semibold">
-                                                                Quantity
+                                                                {t('pantry.quantity')}
                                                             </label>
                                                             <div className="inline-flex items-center bg-surface-container-lowest rounded-lg border border-outline-variant/50 p-1 shadow-sm">
                                                                 <button
@@ -558,7 +560,7 @@ export default function Pantry() {
                                                                         className="w-16 text-center font-headline-sm text-headline-sm text-on-surface font-semibold bg-transparent outline-none [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                                     />
                                                                     <span className="font-body-sm text-body-sm text-on-surface-variant select-none">
-                                                                        {editDraft.unit}
+                                                                        {unitLabel(editDraft.unit)}
                                                                     </span>
                                                                 </div>
                                                                 <button
@@ -576,7 +578,7 @@ export default function Pantry() {
                                                         {/* Expiration Date Editor */}
                                                         <div className="flex flex-col gap-1">
                                                             <label className="font-label-sm text-label-sm text-on-surface-variant uppercase font-semibold">
-                                                                Expiration Date
+                                                                {t('pantry.expirationDate')}
                                                             </label>
                                                             <div className="flex flex-wrap items-center gap-2">
                                                                 <input
@@ -598,7 +600,7 @@ export default function Pantry() {
                                                                             onClick={() => addDraftDays(d)}
                                                                             className="h-9 px-2.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-on-surface text-label-sm font-label-sm border border-outline-variant/40 transition-colors shadow-sm"
                                                                         >
-                                                                            +{d}d
+                                                                            {t('pantry.plusDays', { days: d })}
                                                                         </button>
                                                                     ))}
                                                                 </div>
@@ -613,7 +615,7 @@ export default function Pantry() {
                                                             onClick={() => setEditingId(null)}
                                                             className="h-10 px-4 rounded-full text-on-surface-variant hover:bg-surface-container font-label-md text-label-md transition-colors"
                                                         >
-                                                            Cancel
+                                                            {t('common.cancel')}
                                                         </button>
                                                         <button
                                                             type="button"
@@ -623,7 +625,7 @@ export default function Pantry() {
                                                             <span className="material-symbols-outlined text-[18px]">
                                                                 check
                                                             </span>
-                                                            <span>Done</span>
+                                                            <span>{t('pantry.done')}</span>
                                                         </button>
                                                     </div>
                                                 </div>
@@ -643,11 +645,12 @@ export default function Pantry() {
                     <div className="w-full max-w-md bg-surface-container-lowest rounded-xl p-6 shadow-xl border border-outline-variant/40">
                         <div className="flex items-center justify-between mb-4">
                             <h2 className="font-headline-md text-headline-md text-on-surface">
-                                Add Food to Pantry
+                                {t('pantry.addTitle')}
                             </h2>
                             <button
                                 type="button"
                                 onClick={() => setShowAddModal(false)}
+                                aria-label={t('common.close')}
                                 className="w-8 h-8 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant"
                             >
                                 <span className="material-symbols-outlined text-[20px]">close</span>
@@ -657,7 +660,7 @@ export default function Pantry() {
                         <form onSubmit={handleAddSubmit} className="flex flex-col gap-4">
                             <div>
                                 <label className="font-label-md text-label-md text-on-surface-variant">
-                                    Ingredient
+                                    {t('pantry.ingredient')}
                                 </label>
                                 <input
                                     list="ingredients-list"
@@ -665,7 +668,7 @@ export default function Pantry() {
                                     maxLength={100}
                                     value={formData.name}
                                     onChange={(e) => handleNameChange(e.target.value)}
-                                    placeholder="e.g., Tomatoes"
+                                    placeholder={t('pantry.ingredientPlaceholder')}
                                     className="w-full h-11 px-3 mt-1 bg-surface-container-low rounded-lg outline-none focus:ring-2 focus:ring-primary"
                                 />
                                 <datalist id="ingredients-list">
@@ -673,13 +676,13 @@ export default function Pantry() {
                                         <option
                                             key={ing.id}
                                             value={ing.name}
-                                            label={ing.is_custom ? 'my ingredient' : undefined}
+                                            label={ing.is_custom ? t('pantry.myIngredientOption') : undefined}
                                         />
                                     ))}
                                 </datalist>
                                 {formData.name.trim() && !findIngredient(formData.name) && (
                                     <p className="text-label-sm text-on-surface-variant mt-1">
-                                        New ingredient: it will be added to your own catalogue.
+                                        {t('pantry.newIngredient')}
                                     </p>
                                 )}
                             </div>
@@ -687,7 +690,7 @@ export default function Pantry() {
                             <div className="flex gap-3">
                                 <div className="flex-1">
                                     <label className="font-label-md text-label-md text-on-surface-variant">
-                                        Quantity
+                                        {t('pantry.quantity')}
                                     </label>
                                     <input
                                         type="number"
@@ -703,7 +706,7 @@ export default function Pantry() {
                                 </div>
                                 <div className="flex-1">
                                     <label className="font-label-md text-label-md text-on-surface-variant">
-                                        Unit
+                                        {t('pantry.unit')}
                                     </label>
                                     <select
                                         value={formData.unit}
@@ -714,7 +717,7 @@ export default function Pantry() {
                                     >
                                         {[...new Set([...UNITS, formData.unit])].map((unit) => (
                                             <option key={unit} value={unit}>
-                                                {unit}
+                                                {unitLabel(unit)}
                                             </option>
                                         ))}
                                     </select>
@@ -723,7 +726,7 @@ export default function Pantry() {
 
                             <div>
                                 <label className="font-label-md text-label-md text-on-surface-variant">
-                                    Expiry Date
+                                    {t('pantry.expiryDate')}
                                 </label>
                                 <input
                                     type="date"
@@ -742,14 +745,14 @@ export default function Pantry() {
                                     onClick={() => setShowAddModal(false)}
                                     className="h-10 px-4 rounded-full text-on-surface-variant hover:bg-surface-container font-label-md text-label-md"
                                 >
-                                    Cancel
+                                    {t('common.cancel')}
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={isSaving}
                                     className="h-10 px-5 rounded-full bg-primary text-on-primary hover:bg-primary-container font-label-md text-label-md transition-colors disabled:opacity-60"
                                 >
-                                    {isSaving ? 'Saving...' : 'Add to Pantry'}
+                                    {isSaving ? t('common.saving') : t('pantry.addToPantry')}
                                 </button>
                             </div>
                         </form>

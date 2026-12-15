@@ -1,7 +1,10 @@
+import useI18n from '../i18n/useI18n';
+
 // Heart button that adds/removes a recipe from favorites.
 // The parent keeps the state: pass isFavorite and an onToggle(nextValue) callback.
 export default function FavoriteButton({ isFavorite, onToggle, disabled = false, className = '' }) {
-    const label = isFavorite ? 'Remove from favorites' : 'Add to favorites';
+    const { t } = useI18n();
+    const label = isFavorite ? t('favorites.remove') : t('favorites.add');
     return (
         <button
             type="button"
