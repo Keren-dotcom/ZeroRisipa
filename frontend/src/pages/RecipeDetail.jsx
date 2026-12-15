@@ -7,6 +7,7 @@ import FavoriteButton from '../components/FavoriteButton';
 import MadeDialog from '../components/MadeDialog';
 import NavBar from './NavBar';
 import { convert } from '../utils/units';
+import useI18n from '../i18n/useI18n';
 
 // ---------- load + normalize the recipe from the database ----------
 
@@ -97,18 +98,11 @@ function checkIngredient(need, pantryItems) {
     return { status: 'partial', short: need.quantity - have, unit: need.unit };
 }
 
-const STATUS_LABEL = {
-    ok: 'In your pantry',
-    partial: 'Not enough',
-    missing: 'Missing',
-    expired: 'Expired',
-    unit: 'Different unit',
-};
-
 // ---------- page ----------
 
 export default function RecipeDetail() {
     const { id } = useParams();
+    const { t, unitLabel } = useI18n();
 
     const [recipe, setRecipe] = useState(null);
     const [pantryItems, setPantryItems] = useState([]);
@@ -128,10 +122,10 @@ export default function RecipeDetail() {
                 setRecipe(normalizeRecipe(recipeData));
                 setPantryItems(pantryRes.data);
             })
-            .catch((err) => { if (!cancelled) setError(getErrorMessage(err, 'Failed to load this recipe.')); })
+            .catch((err) => { if (!cancelled) setError(getErrorMessage(err, t('detail.loadFailed'))); })
             .finally(() => { if (!cancelled) setIsLoading(false); });
         return () => { cancelled = true; };
-    }, [id]);
+    }, [id, t]);
 
     // Is this recipe in the user's favorites? (loaded separately so a failure here doesn't hide the recipe)
     useEffect(() => {
@@ -148,7 +142,7 @@ export default function RecipeDetail() {
             await setFavorite(recipe.id, next);
             setIsFavorite(next);
         } catch (err) {
-            setError(getErrorMessage(err, 'Could not update favorites.'));
+            setError(getErrorMessage(err, t('recipes.favoriteFailed')));
         } finally {
             setIsSavingFavorite(false);
         }
@@ -160,8 +154,8 @@ export default function RecipeDetail() {
         setShowMadeDialog(false);
         setCookedMessage(
             result.skipped.length > 0
-                ? 'Pantry updated. Some ingredients were missing, so they were not removed.'
-                : 'Pantry updated.'
+                ? t('detail.updatedSkipped')
+                : t('detail.updated')
         );
         setError('');
     };
@@ -175,11 +169,11 @@ export default function RecipeDetail() {
 
             <main className="max-w-5xl mx-auto px-gutter-sm md:px-gutter pb-margin">
                 <Link to="/recipes" className="inline-block mt-space-lg text-primary font-label-md hover:underline">
-                    Back to recipes
+                    {t('detail.back')}
                 </Link>
 
                 {error && <div className="p-space-md mt-space-md bg-error-container text-on-error-container rounded-lg font-label-md">{error}</div>}
-                {isLoading && <p className="mt-space-lg text-outline">Loading recipe...</p>}
+                {isLoading && <p className="mt-space-lg text-outline">{t('detail.loading')}</p>}
 
                 {recipe && (
                     <>
@@ -196,12 +190,12 @@ export default function RecipeDetail() {
                             <p className="max-w-lg text-on-surface-variant">{recipe.description}</p>
                             <DietBadges tags={recipe.dietTags} className="mt-space-sm" />
                             <div className="flex flex-wrap gap-space-sm mt-space-md">
-                                <span className="px-space-md py-1 rounded-full border border-outline-variant text-label-sm">Prep: {recipe.prep} min</span>
+                                <span className="px-space-md py-1 rounded-full border border-outline-variant text-label-sm">{t('detail.prep', { minutes: recipe.prep })}</span>
                                 <span className="px-space-md py-1 rounded-full border border-outline-variant text-label-sm">
-                                    Cook: {recipe.cook === 0 ? 'no cooking' : `${recipe.cook} min`}
+                                    {recipe.cook === 0 ? t('detail.noCooking') : t('detail.cook', { minutes: recipe.cook })}
                                 </span>
                                 <span className="px-space-md py-1 rounded-full bg-primary text-on-primary text-label-sm">
-                                    Total time: {recipe.prep + recipe.cook} min
+                                    {t('detail.totalTime', { minutes: recipe.prep + recipe.cook })}
                                 </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-space-md mt-space-md">
@@ -209,16 +203,16 @@ export default function RecipeDetail() {
                                     type="button"
                                     onClick={() => { setCookedMessage(''); setShowMadeDialog(true); }}
                                     disabled={showMadeDialog}
-                                    title="Remove this recipe's ingredients from your pantry"
+                                    title={t('recipes.madeTitle')}
                                     className="flex items-center gap-space-sm px-space-lg h-11 bg-primary text-on-primary rounded-full font-label-md hover:bg-primary-container transition-colors disabled:opacity-60"
                                 >
                                     <span className="material-symbols-outlined text-[20px]">skillet</span>
-                                    Made
+                                    {t('recipes.made')}
                                 </button>
                                 {cookedMessage && (
                                     <span className="text-label-sm text-primary">
                                         {cookedMessage}{' '}
-                                        <Link to="/cooking-history" className="underline">See history</Link>
+                                        <Link to="/cooking-history" className="underline">{t('detail.seeHistory')}</Link>
                                     </span>
                                 )}
                             </div>
@@ -226,7 +220,7 @@ export default function RecipeDetail() {
 
                         <div className="grid md:grid-cols-2 gap-space-md mt-space-md">
                             <section className="p-space-lg rounded-xl border border-outline-variant">
-                                <h2 className="font-headline-md mb-space-md">Ingredients you need</h2>
+                                <h2 className="font-headline-md mb-space-md">{t('detail.ingredientsNeeded')}</h2>
                                 <ul className="flex flex-col gap-space-sm">
                                     {checks.map(({ ing, status }) => (
                                         <li
@@ -234,9 +228,9 @@ export default function RecipeDetail() {
                                             className={`flex justify-between items-center px-3 py-2 rounded-lg text-body-sm ${status === 'ok' ? 'bg-surface-container-low' : 'bg-error-container text-on-error-container'
                                                 }`}
                                         >
-                                            <span>{ing.name} · {ing.quantity} {ing.unit}</span>
+                                            <span>{ing.name} · {ing.quantity} {unitLabel(ing.unit)}</span>
                                             <span className="text-label-sm font-semibold">
-                                                {STATUS_LABEL[status]}
+                                                {t(`detail.status.${status}`)}
                                             </span>
                                         </li>
                                     ))}
@@ -244,9 +238,9 @@ export default function RecipeDetail() {
                             </section>
 
                             <section className="p-space-lg rounded-xl border border-outline-variant">
-                                <h2 className="font-headline-md mb-space-md">Missing ingredients</h2>
+                                <h2 className="font-headline-md mb-space-md">{t('detail.missingTitle')}</h2>
                                 {missing.length === 0 ? (
-                                    <p className="text-on-surface-variant">You have everything you need for this recipe.</p>
+                                    <p className="text-on-surface-variant">{t('detail.haveEverything')}</p>
                                 ) : (
                                     <ul className="flex flex-col gap-space-sm">
                                         {missing.map(({ ing, status, short, unit, pantryUnits }) => (
@@ -254,12 +248,12 @@ export default function RecipeDetail() {
                                                 <span>{ing.name}</span>
                                                 <span className="text-label-sm font-semibold">
                                                     {status === 'unit'
-                                                        ? `Your pantry has it in ${pantryUnits}, can't compare with ${ing.unit}`
+                                                        ? t('detail.unitMismatch', { units: pantryUnits.split(', ').map(unitLabel).join(', '), unit: unitLabel(ing.unit) })
                                                         : status === 'partial'
-                                                        ? `Need ${round(short)} ${unit} more`
+                                                        ? t('detail.needMore', { amount: `${round(short)} ${unitLabel(unit)}` })
                                                         : status === 'expired'
-                                                            ? `Expired, need ${round(short)} ${unit} fresh`
-                                                            : `Need ${round(short)} ${unit}`}
+                                                            ? t('detail.needFresh', { amount: `${round(short)} ${unitLabel(unit)}` })
+                                                            : t('detail.need', { amount: `${round(short)} ${unitLabel(unit)}` })}
                                                 </span>
                                             </li>
                                         ))}
@@ -268,7 +262,7 @@ export default function RecipeDetail() {
                             </section>
 
                             <section className="md:col-span-2 p-space-lg rounded-xl border border-outline-variant">
-                                <h2 className="font-headline-md mb-space-md">How to make it</h2>
+                                <h2 className="font-headline-md mb-space-md">{t('detail.howTo')}</h2>
                                 <ol className="list-decimal pl-6 flex flex-col gap-space-sm marker:text-primary marker:font-semibold">
                                     {recipe.steps.map((step, i) => <li key={i}>{step}</li>)}
                                 </ol>

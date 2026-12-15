@@ -254,3 +254,26 @@ def test_gemini_without_diet_keeps_everything(db_session: Session, fake_gemini) 
     db_session.expire_all()
     unknown_recipe = db_session.scalar(select(Recipe).where(Recipe.name == "GD2 odd one"))
     assert unknown_recipe.diet_tags == []
+
+
+def test_gemini_writes_in_the_chosen_language(db_session: Session, fake_gemini) -> None:
+    user = _pantry_user(db_session)
+    fake = fake_gemini({"recipes": [_generated("GD supă de dovlecei", [("gd zucchini", "vegetables")])]})
+
+    created = gemini_recipes.generate_zero_waste_recipes(db_session, user, lang="ro")
+
+    prompt = fake.prompts[0]
+    assert "instructions in Romanian" in prompt
+    # Ingredient names stay as in the pantry, so they still match
+    assert "do not translate them to Romanian" in prompt
+    assert [r.name for r in created] == ["GD supă de dovlecei"]
+
+
+def test_gemini_writes_in_english_by_default(db_session: Session, fake_gemini) -> None:
+    user = _pantry_user(db_session)
+    fake = fake_gemini({"recipes": [_generated("GD zucchini soup", [("gd zucchini", "vegetables")])]})
+
+    gemini_recipes.generate_zero_waste_recipes(db_session, user)
+
+    assert "instructions in English" in fake.prompts[0]
+    assert "do not translate" not in fake.prompts[0]

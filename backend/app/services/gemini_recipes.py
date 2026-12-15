@@ -122,8 +122,16 @@ def _fallback_recipes(db: Session, diets: list[Diet], max_minutes: int | None) -
     return list(db.scalars(stmt).all())
 
 
+# Languages the recipes can be written in (the app's language switcher)
+RECIPE_LANGUAGES = {"en": "English", "ro": "Romanian"}
+
+
 def generate_zero_waste_recipes(
-    db: Session, user: User, diets: list[Diet] | None = None, max_minutes: int | None = None
+    db: Session,
+    user: User,
+    diets: list[Diet] | None = None,
+    max_minutes: int | None = None,
+    lang: str = "en",
 ) -> list[Recipe]:
     diets = list(dict.fromkeys(diets or []))  # unique, order kept
     settings = get_settings()
@@ -202,6 +210,14 @@ def generate_zero_waste_recipes(
             f"\n8. TIME (mandatory): every recipe must be ready in at most {max_minutes} minutes in total"
             " (prep_time_minutes + cook_time_minutes). Give honest times."
         )
+    language = RECIPE_LANGUAGES.get(lang, "English")
+    language_clause = f"\n4. Write the recipe name, the description and clear, step-by-step instructions in {language}."
+    if language != "English":
+        # Ingredient names must stay as in the pantry, or the app can't match them
+        language_clause += (
+            f" Only the ingredient names stay exactly as written in the pantry list above (do not translate them to {language})."
+        )
+
     category_clause = (
         "\n7. For every ingredient, give its category, exactly one of: "
         + ", ".join(sorted(CATEGORY_TO_GROUP))
@@ -218,7 +234,7 @@ Task:
 1. Generate 6 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
 2. Keep the ingredient names simple, lowercase, and matching the pantry names whenever used (e.g., use exact names like '{pantry_items[0].ingredient.name}'), using compatible units (g, ml, pcs, tbsp, tsp) so the frontend can match quantities accurately.
 3. If a recipe needs 1 or 2 common missing ingredients (like salt, olive oil, garlic, or a missing vegetable) to make the dish complete, include them in the ingredients list as well.
-4. Write clear, step-by-step instructions in English.{avoid_clause}{diet_clause}{category_clause}{time_clause}
+{language_clause.strip()}{avoid_clause}{diet_clause}{category_clause}{time_clause}
 """
 
     FALLBACK_MODELS = [

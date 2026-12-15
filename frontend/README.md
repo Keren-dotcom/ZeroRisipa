@@ -10,6 +10,15 @@ React + Vite + Tailwind CSS.
 
 Pantry and Recipes need you to be logged in; otherwise you are sent to `/login`.
 
+## Languages
+
+The app is in English and Romanian. The EN | RO switcher is in the top bar (inside the profile menu on phones) and on the login and sign-up pages. The choice is saved in the browser (`localStorage.language`); the first time, the browser's language is used.
+
+- All texts are in `src/i18n/translations.js`, one block per language. Use them with `const { t } = useI18n()` and `t('pantry.title')`, or `t('pantry.expiresInDays', { days: 3 })` for values.
+- Plurals: `t('history.meals', { count })` picks `history.meals_one`, `_few` (Romanian 2-19) or `_other`.
+- To add a language, add its block in `translations.js` and a line in `LANGUAGES` in `src/i18n/i18n.js`. Missing keys fall back to English.
+- Recipes generated with "Generate recipes" are written in the chosen language (`POST /recipes/generate?lang=ro`). Seed recipes and ingredient names stay in English, so pantry items still match recipes.
+
 ## Structure
 
 ```

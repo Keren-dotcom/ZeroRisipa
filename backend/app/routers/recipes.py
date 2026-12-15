@@ -1,4 +1,5 @@
 ﻿from datetime import date, datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
@@ -131,10 +132,14 @@ def _current_recipes(
 
 
 def pick_recipes(
-    db: Session, user: User, diets: list[Diet] | None = None, max_minutes: int | None = None
+    db: Session,
+    user: User,
+    diets: list[Diet] | None = None,
+    max_minutes: int | None = None,
+    lang: str = "en",
 ) -> list[Recipe]:
     """Generate zero-waste recipes from the user's pantry using Gemini, respecting the filters."""
-    return generate_zero_waste_recipes(db, user, diets or [], max_minutes)
+    return generate_zero_waste_recipes(db, user, diets or [], max_minutes, lang)
 
 
 @router.get("", response_model=RecipePage)
@@ -177,6 +182,7 @@ def current_recipes(
 def generate_recipes(
     diets: list[Diet] = Depends(diet_query),
     max_minutes: int | None = Depends(max_minutes_query),
+    lang: Literal["en", "ro"] = Query(default="en", description="Language of the new recipes (the app's language)"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> CurrentRecipes:
@@ -187,7 +193,7 @@ def generate_recipes(
     db.execute(
         delete(RecipeSuggestion).where(RecipeSuggestion.generated_at < now - RECIPE_TTL)
     )
-    for recipe in pick_recipes(db, user, diets, max_minutes):
+    for recipe in pick_recipes(db, user, diets, max_minutes, lang):
         db.add(RecipeSuggestion(user_id=user.id, recipe_id=recipe.id, generated_at=now))
     db.commit()
     return _current_recipes(db, user.id, diets, max_minutes)
