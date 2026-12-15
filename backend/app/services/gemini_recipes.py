@@ -298,6 +298,14 @@ Task:
             break
         time.sleep(2)  # pauză scurtă; modelele aglomerate își revin de multe ori în câteva secunde
 
+    # No model answered in time (busy, quota, timeout): a clear 503 instead of a crash
+    if parsed is None:
+        logger.error("No Gemini model could generate recipes. Last error: %s", last_error)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Gemini could not generate recipes right now. Please try again in a minute.",
+        )
+
     # 2. Salvăm rețetele generate în PostgreSQL ca rânduri în `recipes` și `recipe_ingredients`
     created_recipes: list[Recipe] = []
 

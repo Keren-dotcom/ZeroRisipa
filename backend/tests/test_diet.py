@@ -6,6 +6,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -277,3 +278,19 @@ def test_gemini_writes_in_english_by_default(db_session: Session, fake_gemini) -
 
     assert "instructions in English" in fake.prompts[0]
     assert "do not translate" not in fake.prompts[0]
+
+
+def test_gemini_failure_is_a_clear_503(db_session: Session, monkeypatch) -> None:
+    user = _pantry_user(db_session)
+
+    class BrokenGemini:
+        models = SimpleNamespace(generate_content=lambda **kwargs: (_ for _ in ()).throw(TimeoutError("too slow")))
+
+    monkeypatch.setattr(gemini_recipes, "get_settings", lambda: SimpleNamespace(gemini_api_key="test"))
+    monkeypatch.setattr(gemini_recipes.genai, "Client", lambda **kwargs: BrokenGemini())
+    monkeypatch.setattr(gemini_recipes, "TOTAL_BUDGET_SECONDS", 0.5)
+    monkeypatch.setattr(gemini_recipes.time, "sleep", lambda s: None)
+
+    with pytest.raises(HTTPException) as exc:
+        gemini_recipes.generate_zero_waste_recipes(db_session, user)
+    assert exc.value.status_code == 503
