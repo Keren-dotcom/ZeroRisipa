@@ -24,7 +24,7 @@ from app.services.diet import (
 )
 
 logger = logging.getLogger(__name__)
-TOTAL_BUDGET_SECONDS = 90          # după atât timp renunțăm, indiferent de modele
+TOTAL_BUDGET_SECONDS = 120         # după atât timp renunțăm, indiferent de modele
 NON_RETRYABLE_CODES = {400, 401, 403}
 
 
@@ -237,24 +237,22 @@ Task:
 {language_clause.strip()}{avoid_clause}{diet_clause}{category_clause}{time_clause}
 """
 
+    # Models that exist for this API key (Dec 2026). gemini-2.5-* are retired for new users
+    # and the 3.6/3.7 flash-lite names don't exist (404), so they are left out.
     FALLBACK_MODELS = [
         "gemini-flash-lite-latest",
-        "gemini-2.5-flash-lite",
         "gemini-3.5-flash-lite",
-        "gemini-3.6-flash-lite",
-        "gemini-3.7-flash-lite",
         "gemini-flash-latest",
-        "gemini-2.5-flash",
         "gemini-3.5-flash",
         "gemini-3.6-flash",
         "gemini-3.7-flash",
-        "gemini-3.8-flash",
     ]
 
-    # IMPORTANT: timeout în HttpOptions este în MILISECUNDE (15000 ms = 15 secunde)
+    # IMPORTANT: timeout în HttpOptions este în MILISECUNDE (40000 ms = 40 secunde).
+    # 6 recipes as JSON can take 20-30 s, longer in Romanian: with 15 s every model hit 504 DEADLINE_EXCEEDED.
     client = genai.Client(
         api_key=settings.gemini_api_key,
-        http_options=types.HttpOptions(api_version="v1beta", timeout=15_000),
+        http_options=types.HttpOptions(api_version="v1beta", timeout=40_000),
     )
 
     parsed: GeneratedRecipesListSchema | None = None
