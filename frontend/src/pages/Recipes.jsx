@@ -11,16 +11,26 @@ import useI18n from '../i18n/useI18n';
 
 // The backend expects repeated parameters: ?diet=vegan&diet=gluten_free (not diet[]=...)
 // max_minutes is left out when no time filter is on (axios skips undefined values)
-// lang (only for Generate) is the language Gemini writes the new recipes in
-const filterParams = ({ diets, maxMinutes, lang }) => ({
-    params: { diet: diets, max_minutes: maxMinutes ?? undefined, lang },
+// lang (only for Generate) is the language of the recipes; count/variant: see requestGenerate
+const filterParams = ({ diets, maxMinutes, lang, count, variant }) => ({
+    params: { diet: diets, max_minutes: maxMinutes ?? undefined, lang, count, variant },
     paramsSerializer: { indexes: null },
 });
 
 // Both return { items: [...], ttl_minutes }, with the pinned recipes first.
 // With filters on (diets, time), only the recipes that fit all of them (Generate asks Gemini for those too).
 const requestCurrent = (filters) => axiosClient.get('/recipes/current', filterParams(filters)).then((res) => res.data);
-const requestGenerate = (filters) => axiosClient.post('/recipes/generate', null, filterParams(filters)).then((res) => res.data);
+// "Generate recipes" is fast in two ways:
+// 1. /suggest-saved answers at once with recipes already in the database that use the expiring food;
+// 2. Gemini is asked for 2 recipes 3 times in parallel (one kind of dish each: mains, light meals,
+//    breakfast/snacks) instead of 6 at once, so new recipes show up after a few seconds, one batch at a time.
+const AI_VARIANTS = [0, 1, 2];
+const RECIPES_PER_REQUEST = 2;
+const requestSaved = (filters) => axiosClient.post('/recipes/suggest-saved', null, filterParams(filters)).then((res) => res.data);
+const requestGenerate = (filters, variant) =>
+    axiosClient
+        .post('/recipes/generate', null, filterParams({ ...filters, count: RECIPES_PER_REQUEST, variant }))
+        .then((res) => res.data);
 
 // Converts a value to a number (the API may send "10" as a string or Decimal); anything invalid becomes 0
 const toMinutes = (value) => {
@@ -41,6 +51,7 @@ export default function Recipes() {
     const [ttlMinutes, setTtlMinutes] = useState(15);
     const [isLoading, setIsLoading] = useState(true);
     const [isGenerating, setIsGenerating] = useState(false);
+    const [pendingAi, setPendingAi] = useState(0); // Gemini requests still running
     const [pinningId, setPinningId] = useState(null);
     const [favoritingId, setFavoritingId] = useState(null);
     const [error, setError] = useState('');
@@ -79,15 +90,24 @@ export default function Recipes() {
     };
 
     const handleGenerate = async () => {
+        const filters = { diets, maxMinutes, lang };
         setIsGenerating(true);
-        try {
-            applyData(await requestGenerate({ diets, maxMinutes, lang }));
-            setError('');
-        } catch (err) {
-            setError(getErrorMessage(err, t('recipes.generateFailed')));
-        } finally {
-            setIsGenerating(false);
+        setPendingAi(AI_VARIANTS.length);
+        setError('');
+        // Each answer is the whole current list, so the cards grow as the answers arrive
+        const saved = requestSaved(filters).then(applyData);
+        const generated = AI_VARIANTS.map((variant) =>
+            requestGenerate(filters, variant)
+                .then(applyData)
+                .finally(() => setPendingAi((n) => n - 1)),
+        );
+        const results = await Promise.allSettled([saved, ...generated]);
+        // Only an error if no new AI recipe came; the saved ones may still be on screen
+        const aiResults = results.slice(1);
+        if (aiResults.every((r) => r.status === 'rejected')) {
+            setError(getErrorMessage(aiResults[0].reason, t('recipes.generateFailed')));
         }
+        setIsGenerating(false);
     };
 
     const togglePin = async (recipe) => {
@@ -143,6 +163,13 @@ export default function Recipes() {
                 >
                     {isGenerating ? t('recipes.generating') : t('recipes.generate')}
                 </button>
+
+                {pendingAi > 0 && (
+                    <p className="mt-space-sm flex items-center gap-2 text-label-sm text-primary" role="status">
+                        <span className="material-symbols-outlined animate-spin text-[18px]">progress_activity</span>
+                        {t('recipes.aiPending', { count: pendingAi * RECIPES_PER_REQUEST })}
+                    </p>
+                )}
 
                 {recipes.length > 0 && (
                     <p className="mt-space-sm text-label-sm text-on-surface-variant">

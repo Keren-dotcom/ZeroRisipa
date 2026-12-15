@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import and_, delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
@@ -131,15 +132,30 @@ def _current_recipes(
     return CurrentRecipes(items=items, ttl_minutes=int(RECIPE_TTL.total_seconds() // 60))
 
 
+def _suggest(db: Session, user_id: int, recipe_id: int, now: datetime) -> None:
+    """Show a recipe on the user's Recipes page. Upsert: parallel requests (or the fallback
+    recipes) can suggest the same recipe again."""
+    db.execute(
+        pg_insert(RecipeSuggestion)
+        .values(user_id=user_id, recipe_id=recipe_id, generated_at=now)
+        .on_conflict_do_update(
+            index_elements=[RecipeSuggestion.user_id, RecipeSuggestion.recipe_id],
+            set_={"generated_at": now},
+        )
+    )
+
+
 def pick_recipes(
     db: Session,
     user: User,
     diets: list[Diet] | None = None,
     max_minutes: int | None = None,
     lang: str = "en",
+    count: int = 6,
+    variant: int | None = None,
 ) -> list[Recipe]:
     """Generate zero-waste recipes from the user's pantry using Gemini, respecting the filters."""
-    return generate_zero_waste_recipes(db, user, diets or [], max_minutes, lang)
+    return generate_zero_waste_recipes(db, user, diets or [], max_minutes, lang, count, variant)
 
 
 @router.get("", response_model=RecipePage)
@@ -183,18 +199,63 @@ def generate_recipes(
     diets: list[Diet] = Depends(diet_query),
     max_minutes: int | None = Depends(max_minutes_query),
     lang: Literal["en", "ro"] = Query(default="en", description="Language of the new recipes (the app's language)"),
+    count: int = Query(default=6, ge=1, le=6, description="How many recipes to generate (fewer = faster)"),
+    variant: int | None = Query(
+        default=None, ge=0, le=2, description="Kind of dish: 0 main courses, 1 soups/salads/light meals, 2 breakfasts/snacks/desserts"
+    ),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> CurrentRecipes:
-    """"Generate recipes": adds 6 new recipes on top of existing (non-expired) ones. Pins and active recipes are kept.
+    """"Generate recipes": adds `count` new recipes (6 by default) on top of existing (non-expired) ones. Pins and active recipes are kept.
     With ?diet=... / ?max_minutes=..., Gemini only makes recipes that fit, and the answer is filtered the same way."""
     now = datetime.now(timezone.utc)
     # Ștergem DOAR sugestiile expirate (mai vechi de 15 min), păstrăm ce e deja generat și activ
     db.execute(
         delete(RecipeSuggestion).where(RecipeSuggestion.generated_at < now - RECIPE_TTL)
     )
-    for recipe in pick_recipes(db, user, diets, max_minutes, lang):
-        db.add(RecipeSuggestion(user_id=user.id, recipe_id=recipe.id, generated_at=now))
+    for recipe in pick_recipes(db, user, diets, max_minutes, lang, count, variant):
+        _suggest(db, user.id, recipe.id, now)
+    db.commit()
+    return _current_recipes(db, user.id, diets, max_minutes)
+
+
+# How many saved recipes "Generate recipes" shows instantly, before Gemini answers
+SAVED_SUGGESTIONS = 3
+
+
+@router.post("/suggest-saved", response_model=CurrentRecipes)
+def suggest_saved_recipes(
+    diets: list[Diet] = Depends(diet_query),
+    max_minutes: int | None = Depends(max_minutes_query),
+    lang: Literal["en", "ro"] = Query(default="en", description="Only recipes written in this language"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> CurrentRecipes:
+    """Instant part of "Generate recipes": adds the recipes already in the database (predefined or
+    generated before) that use the most soon-to-expire pantry items, in the app's language.
+    No Gemini call, so it answers in milliseconds; the new AI recipes are added by /generate."""
+    now = datetime.now(timezone.utc)
+    already_shown = set(
+        db.scalars(
+            select(RecipeSuggestion.recipe_id).where(
+                RecipeSuggestion.user_id == user.id, RecipeSuggestion.generated_at >= now - RECIPE_TTL
+            )
+        ).all()
+    )
+    candidates = db.scalars(
+        select(Recipe).where(Recipe.language == lang, recipe_filter(diets, max_minutes)).options(WITH_INGREDIENTS)
+    ).all()
+    soonest = soonest_expiry_by_name(user_pantry(db, user.id))
+    today = date.today()
+    scored = [
+        (urgency_score(recipe, soonest, today), recipe)
+        for recipe in candidates
+        if recipe.id not in already_shown
+    ]
+    # Only recipes that use at least one (non-expired) pantry item, most urgent first
+    best = sorted((pair for pair in scored if pair[0] > 0), key=lambda pair: (-pair[0], pair[1].id))
+    for _, recipe in best[:SAVED_SUGGESTIONS]:
+        _suggest(db, user.id, recipe.id, now)
     db.commit()
     return _current_recipes(db, user.id, diets, max_minutes)
 

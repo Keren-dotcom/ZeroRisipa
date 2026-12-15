@@ -51,7 +51,7 @@ class GeneratedRecipeSchema(BaseModel):
 
 
 class GeneratedRecipesListSchema(BaseModel):
-    recipes: list[GeneratedRecipeSchema] = Field(description="Listă cu 6 rețete generate")
+    recipes: list[GeneratedRecipeSchema] = Field(description="The generated recipes")
 
 
 # --- Funcții ajutătoare pentru baza de date ---
@@ -126,6 +126,20 @@ def _fallback_recipes(db: Session, diets: list[Diet], max_minutes: int | None) -
 RECIPE_LANGUAGES = {"en": "English", "ro": "Romanian"}
 
 
+# Kind of dish asked for in each parallel request, so the requests don't suggest the same thing
+VARIANT_FOCUS = [
+    "main courses (lunch or dinner)",
+    "soups, salads, bowls or other light meals",
+    "breakfasts, snacks, sandwiches or desserts",
+]
+
+
+def _variant_clause(variant: int | None) -> str:
+    if variant is None or not 0 <= variant < len(VARIANT_FOCUS):
+        return ""
+    return f" (only {VARIANT_FOCUS[variant]})"
+
+
 def _thinking_config(model_name: str) -> types.ThinkingConfig | None:
     """Gemini 3 models "think" before answering by default, which made every call run past the
     deadline (504). Writing recipes needs little reasoning, so keep it minimal.
@@ -141,7 +155,12 @@ def generate_zero_waste_recipes(
     diets: list[Diet] | None = None,
     max_minutes: int | None = None,
     lang: str = "en",
+    count: int = 6,
+    variant: int | None = None,
 ) -> list[Recipe]:
+    """`count` new recipes from the user's pantry. Fewer recipes = a shorter answer = faster:
+    the Recipes page asks for 2 recipes 3 times in parallel, each with a different `variant`
+    (kind of dish), so the first ones show up after a few seconds and they don't repeat each other."""
     diets = list(dict.fromkeys(diets or []))  # unique, order kept
     settings = get_settings()
     if not settings.gemini_api_key:
@@ -241,7 +260,7 @@ Here are the ingredients currently in the user's pantry, sorted by expiration ur
 {pantry_summary}
 
 Task:
-1. Generate 6 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
+1. Generate {count} distinct, practical, delicious recipes{_variant_clause(variant)} that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
 2. Keep the ingredient names simple, lowercase, and matching the pantry names whenever used (e.g., use exact names like '{pantry_items[0].ingredient.name}'), using compatible units (g, ml, pcs, tbsp, tsp) so the frontend can match quantities accurately.
 3. If a recipe needs 1 or 2 common missing ingredients (like salt, olive oil, garlic, or a missing vegetable) to make the dish complete, include them in the ingredients list as well.
    The ingredients list must be COMPLETE: every food mentioned in the steps (including wraps, flatbread, tortillas, bread, sauces and toppings) must be in the list with a quantity. Never mention in the steps something that is not in the list.
@@ -375,6 +394,7 @@ Task:
             servings=max(1, gen_recipe.servings),
             prep_time_minutes=max(0, gen_recipe.prep_time_minutes),
             cook_time_minutes=max(0, gen_recipe.cook_time_minutes),
+            language=lang if lang in RECIPE_LANGUAGES else "en",
         )
         db.add(db_recipe)
         db.flush()  # obținem db_recipe.id

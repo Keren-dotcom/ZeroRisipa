@@ -29,6 +29,8 @@ class Recipe(TimestampMixin, Base):
     servings: Mapped[int] = mapped_column(Integer)
     prep_time_minutes: Mapped[int] = mapped_column(Integer)
     cook_time_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # "en" or "ro": the language of the name, description and steps (ingredient names stay as in the catalogue)
+    language: Mapped[str] = mapped_column(String(2), default="en", server_default="en", index=True)
 
     ingredients: Mapped[list["RecipeIngredient"]] = relationship(
         back_populates="recipe", cascade="all, delete-orphan"
