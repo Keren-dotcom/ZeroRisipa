@@ -24,7 +24,7 @@ from app.services.diet import (
 )
 
 logger = logging.getLogger(__name__)
-TOTAL_BUDGET_SECONDS = 120         # după atât timp renunțăm, indiferent de modele
+TOTAL_BUDGET_SECONDS = 150         # după atât timp renunțăm, indiferent de modele
 NON_RETRYABLE_CODES = {400, 401, 403}
 
 
@@ -126,6 +126,15 @@ def _fallback_recipes(db: Session, diets: list[Diet], max_minutes: int | None) -
 RECIPE_LANGUAGES = {"en": "English", "ro": "Romanian"}
 
 
+def _thinking_config(model_name: str) -> types.ThinkingConfig | None:
+    """Gemini 3 models "think" before answering by default, which made every call run past the
+    deadline (504). Writing recipes needs little reasoning, so keep it minimal.
+    The -latest aliases get no setting: we don't know which generation they point to."""
+    if model_name.startswith("gemini-3"):
+        return types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL)
+    return None
+
+
 def generate_zero_waste_recipes(
     db: Session,
     user: User,
@@ -215,7 +224,8 @@ def generate_zero_waste_recipes(
     if language != "English":
         # Ingredient names must stay as in the pantry, or the app can't match them
         language_clause += (
-            f" Only the ingredient names stay exactly as written in the pantry list above (do not translate them to {language})."
+            f" Only the ingredient names in the ingredients list stay exactly as written in the pantry list above"
+            f" (do not translate them to {language}); inside the steps, call them by their usual {language} name."
         )
 
     category_clause = (
@@ -234,30 +244,32 @@ Task:
 1. Generate 6 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
 2. Keep the ingredient names simple, lowercase, and matching the pantry names whenever used (e.g., use exact names like '{pantry_items[0].ingredient.name}'), using compatible units (g, ml, pcs, tbsp, tsp) so the frontend can match quantities accurately.
 3. If a recipe needs 1 or 2 common missing ingredients (like salt, olive oil, garlic, or a missing vegetable) to make the dish complete, include them in the ingredients list as well.
+   The ingredients list must be COMPLETE: every food mentioned in the steps (including wraps, flatbread, tortillas, bread, sauces and toppings) must be in the list with a quantity. Never mention in the steps something that is not in the list.
 {language_clause.strip()}{avoid_clause}{diet_clause}{category_clause}{time_clause}
 """
 
     # Models that exist for this API key (Dec 2026). gemini-2.5-* are retired for new users
     # and the 3.6/3.7 flash-lite names don't exist (404), so they are left out.
     FALLBACK_MODELS = [
-        "gemini-flash-lite-latest",
         "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
         "gemini-flash-latest",
         "gemini-3.5-flash",
         "gemini-3.6-flash",
         "gemini-3.7-flash",
     ]
 
-    # IMPORTANT: timeout în HttpOptions este în MILISECUNDE (40000 ms = 40 secunde).
+    # IMPORTANT: timeout în HttpOptions este în MILISECUNDE (60000 ms = 60 secunde).
     # 6 recipes as JSON can take 20-30 s, longer in Romanian: with 15 s every model hit 504 DEADLINE_EXCEEDED.
     client = genai.Client(
         api_key=settings.gemini_api_key,
-        http_options=types.HttpOptions(api_version="v1beta", timeout=40_000),
+        http_options=types.HttpOptions(api_version="v1beta", timeout=60_000),
     )
 
     parsed: GeneratedRecipesListSchema | None = None
     last_error: Exception | None = None
     dead_models: set[str] = set()  # modele care nu există (404): nu le mai încercăm
+    no_thinking_setting: set[str] = set()  # models that refused the thinking setting (400)
     deadline = time.monotonic() + TOTAL_BUDGET_SECONDS
 
     for model_name in itertools.cycle(FALLBACK_MODELS):  # parcurge lista la nesfârșit
@@ -274,6 +286,7 @@ Task:
                     response_mime_type="application/json",
                     response_schema=GeneratedRecipesListSchema,
                     temperature=0.4,
+                    thinking_config=None if model_name in no_thinking_setting else _thinking_config(model_name),
                 ),
             )
             parsed = GeneratedRecipesListSchema.model_validate_json(response.text)
@@ -283,6 +296,9 @@ Task:
             last_error = e
             if e.code == 404:
                 dead_models.add(model_name)
+            elif e.code == 400 and model_name not in no_thinking_setting and _thinking_config(model_name):
+                # This model doesn't accept the thinking setting: try it again without
+                no_thinking_setting.add(model_name)
             elif e.code in NON_RETRYABLE_CODES:
                 logger.error("Gemini error %s will not go away by retrying: %s", e.code, e)
                 break

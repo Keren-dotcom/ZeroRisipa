@@ -267,6 +267,8 @@ def test_gemini_writes_in_the_chosen_language(db_session: Session, fake_gemini) 
     assert "instructions in Romanian" in prompt
     # Ingredient names stay as in the pantry, so they still match
     assert "do not translate them to Romanian" in prompt
+    # Every food used in the steps must be listed (e.g. the flatbread of a wrap)
+    assert "The ingredients list must be COMPLETE" in prompt
     assert [r.name for r in created] == ["GD supă de dovlecei"]
 
 
@@ -294,3 +296,9 @@ def test_gemini_failure_is_a_clear_503(db_session: Session, monkeypatch) -> None
     with pytest.raises(HTTPException) as exc:
         gemini_recipes.generate_zero_waste_recipes(db_session, user)
     assert exc.value.status_code == 503
+
+
+def test_gemini_3_models_think_minimally() -> None:
+    config = gemini_recipes._thinking_config("gemini-3.5-flash")
+    assert config.thinking_level == gemini_recipes.types.ThinkingLevel.MINIMAL
+    assert gemini_recipes._thinking_config("gemini-flash-latest") is None
