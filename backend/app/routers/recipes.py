@@ -1,4 +1,5 @@
-﻿from datetime import datetime, timedelta, timezone
+﻿from datetime import date, datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
@@ -12,6 +13,7 @@ from app.schemas.recipe import MadeRequest, MadeResult, RecipePage, RecipeRead
 from app.services.cooking import cook_recipe, user_pantry
 from app.services.diet import Diet, matches_diets
 from app.services.gemini_recipes import generate_zero_waste_recipes
+from app.services.urgency import soonest_expiry_by_name, urgency_score
 
 router = APIRouter(prefix="/recipes", tags=["recipes"])
 
@@ -64,7 +66,9 @@ class RecipeCard(BaseModel):
 
 
 class CurrentRecipes(BaseModel):
-    items: list[RecipeCard]  # pinned recipes first (most recently pinned on top), then the others
+    # pinned recipes first (most recently pinned on top), then the others,
+    # the ones that use the soonest-expiring pantry items first
+    items: list[RecipeCard]
     ttl_minutes: int
 
 
@@ -86,7 +90,8 @@ def _card(recipe: Recipe, pinned_at: datetime | None = None, is_favorite: bool =
 def _current_recipes(
     db: Session, user_id: int, diets: list[Diet] | None = None, max_minutes: int | None = None
 ) -> CurrentRecipes:
-    """Pinned recipes first, then active generated recipes ordered newest-first.
+    """Pinned recipes first, then active generated recipes, most urgent first: the ones that use
+    the most pantry items expiring soonest (see app.services.urgency), newest first on a tie.
     With `diets` / `max_minutes`, only the recipes that fit all of them."""
     diet_filter = recipe_filter(diets, max_minutes)
     cutoff = datetime.now(timezone.utc) - RECIPE_TTL
@@ -100,7 +105,7 @@ def _current_recipes(
     ).all()
     pinned_ids = {recipe.id for recipe, _ in pinned}
 
-    # Ordonăm descrescător după generated_at și id ca ultimele generate să fie primele sub cele pinned
+    # Newest first here; the stable sort below keeps this order between equally urgent recipes
     suggested = db.scalars(
         select(Recipe)
         .join(RecipeSuggestion, RecipeSuggestion.recipe_id == Recipe.id)
@@ -108,6 +113,10 @@ def _current_recipes(
         .options(WITH_INGREDIENTS)
         .order_by(RecipeSuggestion.generated_at.desc(), Recipe.id.desc())
     ).all()
+    # Gemini's order is not reliable: put the recipes that save the most soon-to-expire food first
+    soonest = soonest_expiry_by_name(user_pantry(db, user_id))
+    today = date.today()
+    suggested = sorted(suggested, key=lambda recipe: -urgency_score(recipe, soonest, today))
 
     favorite_ids = set(
         db.scalars(select(RecipeFavorite.recipe_id).where(RecipeFavorite.user_id == user_id)).all()
@@ -123,10 +132,14 @@ def _current_recipes(
 
 
 def pick_recipes(
-    db: Session, user: User, diets: list[Diet] | None = None, max_minutes: int | None = None
+    db: Session,
+    user: User,
+    diets: list[Diet] | None = None,
+    max_minutes: int | None = None,
+    lang: str = "en",
 ) -> list[Recipe]:
     """Generate zero-waste recipes from the user's pantry using Gemini, respecting the filters."""
-    return generate_zero_waste_recipes(db, user, diets or [], max_minutes)
+    return generate_zero_waste_recipes(db, user, diets or [], max_minutes, lang)
 
 
 @router.get("", response_model=RecipePage)
@@ -169,6 +182,7 @@ def current_recipes(
 def generate_recipes(
     diets: list[Diet] = Depends(diet_query),
     max_minutes: int | None = Depends(max_minutes_query),
+    lang: Literal["en", "ro"] = Query(default="en", description="Language of the new recipes (the app's language)"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> CurrentRecipes:

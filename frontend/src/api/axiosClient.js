@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { t, translateApiMessage } from '../i18n/i18n';
 
 // Axios instance with a configurable base URL (set VITE_API_BASE_URL in .env)
 const axiosClient = axios.create({
@@ -50,15 +51,15 @@ axiosClient.interceptors.response.use(
 export function getErrorMessage(err, fallback) {
   // No response at all: the backend is not running, or crashed before answering (e.g. database down)
   if (err.request && !err.response) {
-    return `Cannot reach the server at ${axiosClient.defaults.baseURL}. Check that the backend and the database are running.`;
+    return t('error.network', { url: axiosClient.defaults.baseURL });
   }
   // The backend's own message comes first (e.g. "GEMINI_API_KEY is not configured on the server.")
   const detail = err.response?.data?.detail;
-  if (typeof detail === 'string') return detail;
+  if (typeof detail === 'string') return translateApiMessage(detail);
   if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
   // Unexpected crash with no message: the answer is in the backend terminal
   if (err.response?.status >= 500) {
-    return 'Server error. Check the backend terminal: the database may be stopped or need `alembic upgrade head`.';
+    return t('error.server');
   }
   return fallback;
 }
