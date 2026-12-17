@@ -2,7 +2,6 @@
 from decimal import Decimal
 import logging
 import time
-import itertools
 
 from fastapi import HTTPException, status
 from google import genai
@@ -12,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
-from app.models import Ingredient, PantryItem, Recipe, RecipeIngredient,RecipeSuggestion, User
+from app.models import Ingredient, PantryItem, Recipe, RecipeIngredient, User
 from app.services.diet import (
     CATEGORY_TO_GROUP,
     DIET_RULES,
@@ -24,7 +23,7 @@ from app.services.diet import (
 )
 
 logger = logging.getLogger(__name__)
-TOTAL_BUDGET_SECONDS = 90          # după atât timp renunțăm, indiferent de modele
+TOTAL_BUDGET_SECONDS = 30          # buget rezonabil pentru un request HTTP din UI
 NON_RETRYABLE_CODES = {400, 401, 403}
 
 
@@ -51,7 +50,7 @@ class GeneratedRecipeSchema(BaseModel):
 
 
 class GeneratedRecipesListSchema(BaseModel):
-    recipes: list[GeneratedRecipeSchema] = Field(description="Listă cu 6 rețete generate")
+    recipes: list[GeneratedRecipeSchema] = Field(description="Listă cu 3 rețete generate")
 
 
 # --- Funcții ajutătoare pentru baza de date ---
@@ -100,21 +99,8 @@ def _get_or_create_ingredient(
     return new_ing
 
 
-def _get_unique_recipe_name(db: Session, base_name: str) -> str:
-    """Asigură unicitatea numelui rețetei în tabela `recipes` (unde `name` este UNIQUE)."""
-    clean_name = base_name.strip()[:140]
-    candidate = clean_name
-    counter = 2
-    while db.scalar(select(Recipe.id).where(Recipe.name == candidate)) is not None:
-        suffix = f" ({counter})"
-        candidate = f"{clean_name[: 150 - len(suffix)]}{suffix}"
-        counter += 1
-    return candidate
-
-
-# --- Funcția principală apelată din router ---
 def _fallback_recipes(db: Session, diets: list[Diet], max_minutes: int | None) -> list[Recipe]:
-    """A few predefined recipes (that fit the filters), when there is nothing to send to Gemini."""
+    """A few predefined recipes (that fit the filters), when there is nothing to send to Gemini or AI fails."""
     stmt = select(Recipe).where(matches_diets(diets))
     if max_minutes is not None:
         stmt = stmt.where(Recipe.prep_time_minutes + Recipe.cook_time_minutes <= max_minutes)
@@ -122,6 +108,7 @@ def _fallback_recipes(db: Session, diets: list[Diet], max_minutes: int | None) -
     return list(db.scalars(stmt).all())
 
 
+# --- Funcția principală apelată din router ---
 def generate_zero_waste_recipes(
     db: Session, user: User, diets: list[Diet] | None = None, max_minutes: int | None = None
 ) -> list[Recipe]:
@@ -173,19 +160,19 @@ def generate_zero_waste_recipes(
 
     pantry_summary = "\n".join(pantry_lines)
 
-    # Luăm numele rețetelor deja existente ale userului ca AI-ul să nu le repete
+    # Luăm ultimele 40 de rețete direct din tabela `recipes` ca AI-ul să nu le repete
     existing_names = list(
         db.scalars(
             select(Recipe.name)
-            .join(RecipeSuggestion, RecipeSuggestion.recipe_id == Recipe.id)
-            .where(RecipeSuggestion.user_id == user.id)
+            .order_by(Recipe.id.desc())
+            .limit(40)
         ).all()
     )
     avoid_clause = ""
     if existing_names:
         avoid_clause = (
-            "\n5. Do NOT repeat or slightly rename any of these already generated recipes: "
-            + ", ".join(existing_names[:15])
+            "\n5. Do NOT repeat or slightly rename any of these already existing recipes: "
+            + ", ".join(existing_names)
             + "."
         )
 
@@ -215,24 +202,20 @@ Here are the ingredients currently in the user's pantry, sorted by expiration ur
 {pantry_summary}
 
 Task:
-1. Generate 6 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
+1. Generate 3 distinct, practical, delicious recipes that MAXIMIZE the use of ingredients expiring soonest (especially items expiring today, tomorrow, or in the next 3 days).
 2. Keep the ingredient names simple, lowercase, and matching the pantry names whenever used (e.g., use exact names like '{pantry_items[0].ingredient.name}'), using compatible units (g, ml, pcs, tbsp, tsp) so the frontend can match quantities accurately.
 3. If a recipe needs 1 or 2 common missing ingredients (like salt, olive oil, garlic, or a missing vegetable) to make the dish complete, include them in the ingredients list as well.
 4. Write clear, step-by-step instructions in English.{avoid_clause}{diet_clause}{category_clause}{time_clause}
 """
 
     FALLBACK_MODELS = [
-        "gemini-flash-lite-latest",
         "gemini-2.5-flash-lite",
-        "gemini-3.5-flash-lite",
-        "gemini-3.6-flash-lite",
-        "gemini-3.7-flash-lite",
-        "gemini-flash-latest",
+        "gemini-2.0-flash-lite",
+        "gemini-flash-lite-latest",
         "gemini-2.5-flash",
-        "gemini-3.5-flash",
-        "gemini-3.6-flash",
-        "gemini-3.7-flash",
-        "gemini-3.8-flash",
+        "gemini-2.0-flash",
+        "gemini-flash-latest",
+        "gemini-2.5-pro",
     ]
 
     # IMPORTANT: timeout în HttpOptions este în MILISECUNDE (15000 ms = 15 secunde)
@@ -243,14 +226,11 @@ Task:
 
     parsed: GeneratedRecipesListSchema | None = None
     last_error: Exception | None = None
-    dead_models: set[str] = set()  # modele care nu există (404): nu le mai încercăm
     deadline = time.monotonic() + TOTAL_BUDGET_SECONDS
 
-    for model_name in itertools.cycle(FALLBACK_MODELS):  # parcurge lista la nesfârșit
-        if time.monotonic() >= deadline or len(dead_models) == len(FALLBACK_MODELS):
+    for model_name in FALLBACK_MODELS:
+        if time.monotonic() >= deadline:
             break
-        if model_name in dead_models:
-            continue
         try:
             logger.info("Trying Gemini model: %s", model_name)
             response = client.models.generate_content(
@@ -267,25 +247,42 @@ Task:
             break
         except errors.APIError as e:
             last_error = e
-            if e.code == 404:
-                dead_models.add(model_name)
-            elif e.code in NON_RETRYABLE_CODES:
+            if e.code in NON_RETRYABLE_CODES:
                 logger.error("Gemini error %s will not go away by retrying: %s", e.code, e)
                 break
             logger.warning("Model %s failed (%s), trying next...", model_name, e)
         except Exception as e:  # JSON invalid, timeout etc.
             last_error = e
             logger.warning("Model %s failed (%s), trying next...", model_name, e)
-        time.sleep(1)  # pauză scurtă între încercări
 
-        if parsed is not None or time.monotonic() >= deadline:
+        if time.monotonic() >= deadline:
             break
-        time.sleep(2)  # pauză scurtă; modelele aglomerate își revin de multe ori în câteva secunde
+        time.sleep(0.5)  # o singură pauză scurtă între încercări
+
+    # Previne AttributeError: 'NoneType' object has no attribute 'recipes'
+    if parsed is None:
+        logger.error("All Gemini models failed. Last error: %s", last_error)
+        return _fallback_recipes(db, diets, max_minutes)
 
     # 2. Salvăm rețetele generate în PostgreSQL ca rânduri în `recipes` și `recipe_ingredients`
     created_recipes: list[Recipe] = []
+    seen_recipe_names: set[str] = set()
 
     for gen_recipe in parsed.recipes:
+        clean_name = gen_recipe.name.strip()[:140]
+        lower_name = clean_name.lower()
+
+        # Evităm duplicatele din același răspuns AI sau care există deja în DB (nu mai adăugăm "(2)")
+        if lower_name in seen_recipe_names:
+            continue
+        exists = db.scalar(
+            select(Recipe.id).where(Recipe.name.ilike(clean_name))
+        )
+        if exists is not None:
+            logger.info("Skipped duplicate generated recipe: %r", clean_name)
+            continue
+        seen_recipe_names.add(lower_name)
+
         total_minutes = max(0, gen_recipe.prep_time_minutes) + max(0, gen_recipe.cook_time_minutes)
         if max_minutes is not None and total_minutes > max_minutes:
             logger.warning(
@@ -325,13 +322,12 @@ Task:
                 )
                 continue
 
-        unique_name = _get_unique_recipe_name(db, gen_recipe.name)
         instructions_text = "\n".join(
             step.strip() for step in gen_recipe.steps if step.strip()
         )
 
         db_recipe = Recipe(
-            name=unique_name,
+            name=clean_name,
             description=gen_recipe.description.strip(),
             instructions=instructions_text or "Follow standard preparation steps.",
             servings=max(1, gen_recipe.servings),
