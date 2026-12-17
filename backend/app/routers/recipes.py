@@ -193,10 +193,15 @@ def generate_recipes(
     db.execute(
         delete(RecipeSuggestion).where(RecipeSuggestion.generated_at < now - RECIPE_TTL)
     )
-    for recipe in pick_recipes(db, user, diets, max_minutes, lang):
-        db.add(RecipeSuggestion(user_id=user.id, recipe_id=recipe.id, generated_at=now))
+    for recipe in pick_recipes(db, user, diets, max_minutes):
+        existing = db.get(RecipeSuggestion, (user.id, recipe.id))
+        if existing is None:
+            db.add(RecipeSuggestion(user_id=user.id, recipe_id=recipe.id, generated_at=now))
+        else:
+            existing.generated_at = now
     db.commit()
     return _current_recipes(db, user.id, diets, max_minutes)
+
 
 
 @router.get("/{recipe_id}", response_model=RecipeRead)
